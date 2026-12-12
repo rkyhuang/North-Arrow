@@ -54,7 +54,14 @@ class QA:
 # Divides the job-info header from the Q&A body, same convention as
 # coverletter.py's letter files.
 _ANSWERS_DIVIDER = "\n<!-- answers -->\n"
-_QA_RE = re.compile(r"^### (.+?)\n<!-- id:(\w+) -->\n(.*?)(?=\n### |\Z)", re.S | re.M)
+# A heading starts the next question only if its id follows before the next
+# blank-line-separated heading emitted by _serialize_qas.
+# Questions can span multiple lines, and answers can contain Markdown.
+_QA_RE = re.compile(
+    r"^### (.+?)\n<!-- id:(\w+) -->\n(.*?)"
+    r"(?=\n### [^\n]+(?:\n(?!\n### )[^\n]*)*\n<!-- id:\w+ -->\n|\Z)",
+    re.S | re.M,
+)
 
 
 def _header(job) -> str:
