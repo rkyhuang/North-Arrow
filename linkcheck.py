@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -35,6 +36,7 @@ import db
 log = logging.getLogger("linkcheck")
 
 TIMEOUT = 10
+RATE_LIMIT_WAIT = 5  # LinkedIn returns 429 after a few quick requests, then recovers
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NorthArrowLinkCheck/1.0)"}
 # Status codes that reliably mean "this posting is gone", not just "the site
 # had a hiccup" or "a bot wall" — kept narrow on purpose so a flaky server or
@@ -73,6 +75,9 @@ def check_url(url: str) -> bool | None:
         return None
     try:
         resp = requests.get(url, timeout=TIMEOUT, allow_redirects=True, headers=_HEADERS)
+        if resp.status_code == 429:
+            time.sleep(RATE_LIMIT_WAIT)
+            resp = requests.get(url, timeout=TIMEOUT, allow_redirects=True, headers=_HEADERS)
     except requests.RequestException as e:
         log.debug("link check inconclusive for %s: %s", url, e)
         return None

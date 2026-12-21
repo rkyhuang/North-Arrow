@@ -51,6 +51,13 @@ def test_check_url_bot_blocked_is_inconclusive(monkeypatch):
     assert linkcheck.check_url("https://example.com/job/1") is None
 
 
+def test_check_url_retries_once_when_rate_limited(monkeypatch):
+    monkeypatch.setattr(linkcheck.time, "sleep", lambda seconds: None)
+    responses = iter([_FakeResp(429), _FakeResp(404)])
+    monkeypatch.setattr(linkcheck.requests, "get", lambda *a, **kw: next(responses))
+    assert linkcheck.check_url("https://example.com/job/1") is True
+
+
 def test_check_url_network_error_is_inconclusive(monkeypatch):
     monkeypatch.setattr(linkcheck.requests, "get", _boom)
     assert linkcheck.check_url("https://example.com/job/1") is None
