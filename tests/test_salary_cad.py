@@ -76,3 +76,12 @@ def test_other_numbers_are_not_pay(text):
 ])
 def test_common_pay_formats(text, expected):
     assert parse_salary(text)[:2] == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("The salary range for this role is CAD$82,000 - CAD$108,000", (82000, 108000)),
+    ("CAD 82,000 to CAD 108,000 per year", (82000, 108000)),
+    ("C$40.00 - C$50.00 per hour", (83200, 104000)),
+])
+def test_range_that_repeats_the_currency(text, expected):
+    assert parse_salary(text)[:2] == expected

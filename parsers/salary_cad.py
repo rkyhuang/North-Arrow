@@ -11,12 +11,14 @@ import re
 _NON_CAD = re.compile(r"\b(USD|US\$|GBP|EUR|AUD)\b|[£€]", re.I)
 
 _AMOUNT = r"\$?\s*(\d{2,3},\d{3}|\d{5,6}|\d{2,3}(?=\s*[Kk]\b))(?:\.\d{1,2})?\s*([Kk]\b)?"
-_RANGE = re.compile(rf"(?<![\d,.]){_AMOUNT}\s*(?:[-–—]|to)\s*{_AMOUNT}(?![\d,])", re.I)
+# "CAD$82,000 - CAD$108,000" repeats the currency before the second amount.
+_CUR = r"(?:(?:CAD|CDN|CA|C)\s*(?=[$\d]))?"
+_RANGE = re.compile(rf"(?<![\d,.]){_AMOUNT}\s*(?:[-–—]|to)\s*{_CUR}{_AMOUNT}(?![\d,])", re.I)
 _SINGLE = re.compile(rf"(?<![\d,.]){_AMOUNT}(?![\d,])", re.I)
 # Hourly: $35/hr, $35.50 per hour, $35-$45/hour, CAD 40 - 50 hourly
 _RATE = r"(?:\$|\bCAD)\s*(\d{1,3}(?:\.\d{1,2})?)"
 _PER_HOUR = r"\s*(?:(?:/|per|an)\s*h(?:ou)?r?\b|hour(?:ly)?\b)"
-_HOURLY_RANGE = re.compile(rf"{_RATE}\s*(?:[-–—]|to)\s*\$?\s*(\d{{1,3}}(?:\.\d{{1,2}})?){_PER_HOUR}", re.I)
+_HOURLY_RANGE = re.compile(rf"{_RATE}\s*(?:[-–—]|to)\s*{_CUR}\$?\s*(\d{{1,3}}(?:\.\d{{1,2}})?){_PER_HOUR}", re.I)
 _HOURLY_SINGLE = re.compile(rf"{_RATE}{_PER_HOUR}", re.I)
 # A number only counts as pay with a dollar sign, or one of these close by.
 # Otherwise "a 50,000 sq ft warehouse" reads as a $50,000 salary.

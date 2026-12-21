@@ -172,6 +172,7 @@ dedup:
   # Direct/authoritative sources should win over aggregators as the kept copy;
   # lower index = kept preferentially. Sources not listed rank last.
   source_priority:
+    - company_boards
     - vancouver_gov
     - municipal_taleo
     - ubc_workday
@@ -294,6 +295,19 @@ sources:
   eluta: false             # Eluta.ca — reCAPTCHA bot-wall after ~10 req/run; off by default, see source_eluta.py
   ubc_workday: true        # UBC staff careers (Workday) — searched by keyword, board spans the whole university
   icbc: true               # ICBC careers (SAP SuccessFactors, same template as vancouver_gov)
+  company_boards: true     # the employers listed in company_boards below
+
+# ── Employers to follow directly ─────────────────────────────────────────────
+# Read from the public feed of the company's hiring system. Open a job on its
+# careers page and look at the address to find the system and board name:
+#   job-boards.greenhouse.io/NAME/jobs/...        greenhouse
+#   jobs.lever.co/NAME/...                        lever
+#   jobs.ashbyhq.com/NAME/...                     ashby
+#   workforcenow.adp.com/...?cid=NAME&ccId=CENTER adp (also needs center)
+# Only postings in Metro Vancouver, or remote ones that name Canada, are kept.
+company_boards: []
+#  - { name: "Example Outdoors", system: lever, board: "exampleoutdoors" }
+#  - { name: "Example Co-op", system: adp, board: "00000000-0000-0000-0000-000000000000", center: "19000101_000001" }
 
 # Direct firm careers pages to scrape, e.g.:
 #   - { name: "Some Studio", careers_url: "https://example.com/careers" }

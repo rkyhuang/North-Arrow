@@ -58,7 +58,7 @@ from scrapers import (
     source_indeed, source_linkedin, source_pibc, source_csla, source_vancouver,
     source_municipal_taleo, source_north_shore, source_port_moody,
     source_coquitlam, source_concrete_cashmere, source_jobbank, source_eluta,
-    source_bcjobs, source_ubc_workday, source_icbc,
+    source_bcjobs, source_ubc_workday, source_icbc, source_company_boards,
 )
 
 SOURCES = {
@@ -77,6 +77,7 @@ SOURCES = {
     "concrete_cashmere": source_concrete_cashmere.fetch,
     "ubc_workday": source_ubc_workday.fetch,
     "icbc": source_icbc.fetch,
+    "company_boards": source_company_boards.fetch,  # employers named in config company_boards
     # archinect / idealist / more firm_direct targets land in later phases
 }
 

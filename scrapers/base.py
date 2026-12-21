@@ -76,6 +76,28 @@ class Fetcher:
                 time.sleep(2 ** attempt)
         raise last_exc or requests.HTTPError(f"failed to POST {url}")
 
+    def get_json(self, url: str, params: dict | None = None):
+        """GET a public JSON feed. No bot-wall check, because a job description can
+        contain that wording; a wall would be HTML and fail to parse instead.
+        A 4xx other than a block means the address is wrong, so it isn't retried."""
+        last_exc: Exception | None = None
+        for attempt in range(1, self.retries + 1):
+            self._throttle()
+            try:
+                resp = self.session.get(url, params=params, timeout=self.timeout,
+                                        headers={"Accept": "application/json"})
+                self._last = time.time()
+                if resp.status_code < 400:
+                    return resp.json()
+                last_exc = requests.HTTPError(f"{resp.status_code} for {resp.url}")
+                if resp.status_code < 500 and resp.status_code not in (403, 429):
+                    raise last_exc
+            except (requests.ConnectionError, requests.Timeout, ValueError) as e:
+                last_exc = e
+            log.warning("attempt %d failed for %s: %s", attempt, url, last_exc)
+            time.sleep(2 ** attempt)
+        raise last_exc or requests.HTTPError(f"failed to GET {url}")
+
     def get(self, url: str, params: dict | None = None) -> str:
         """GET with throttle + backoff. Raises BlockedError on a detected wall,
         or requests.HTTPError after exhausting retries."""
