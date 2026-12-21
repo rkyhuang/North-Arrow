@@ -54,3 +54,25 @@ def test_empty_text():
 def test_implausible_values_are_dropped(text):
     lo, hi, raw = parse_salary(text)
     assert lo is None and hi is None
+
+
+@pytest.mark.parametrize("text", [
+    "manage a 50,000 sq ft warehouse",
+    "over 30,000 employees worldwide",
+    "competitive pay at our 60,000 square foot facility",
+    "slotting for 12,000 SKUs",
+])
+def test_other_numbers_are_not_pay(text):
+    assert parse_salary(text) == (None, None, None)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("CAD 80000 - 95000 yearly", (80000, 95000)),  # as Indeed and LinkedIn give it
+    ("CAD 40 - 50 hourly", (83200, 104000)),
+    ("CAD 80000 yearly", (80000, None)),
+    ("$85,500 - $99,200", (85500, 99200)),
+    ("$45.00 to $55.00 hourly", (93600, 114400)),
+    ("50,000 sq ft site. Salary: 80,000 to 90,000", (80000, 90000)),
+])
+def test_common_pay_formats(text, expected):
+    assert parse_salary(text)[:2] == expected

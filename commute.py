@@ -6,8 +6,9 @@ nearest acceptable SkyTrain station -> estimate door-to-door minutes as
 buckets. Geocode results are cached on disk so re-runs don't re-hit Nominatim.
 
 Remote roles get a flat ``remote_score``. Postings that only name a city (no
-street address) are too imprecise to score on commute, so they get the neutral
-``unknown_location_score``.
+street address) are scored from ``city_scores`` in config when the city is listed
+there, and otherwise get the neutral ``unknown_location_score``. Hybrid roles add
+``hybrid_bonus``, since fewer office days means less commuting.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from geopy.geocoders import Nominatim
 from geopy.exc import GeocoderServiceError, GeocoderTimedOut
 
 import transit_data
+from parsers.normalize import METRO_CITIES
 
 _CACHE_PATH = Path(__file__).with_name(".geocode_cache.json")
 _geolocator = Nominatim(user_agent="north-arrow (personal use, github.com/rrickyhuang/JobHunter)")
@@ -105,9 +107,38 @@ def _bucket_score(minutes: float, buckets: list[dict]) -> float:
     return float(buckets[-1]["score"])
 
 
+_REGION_RE = re.compile(r"\b(?:metro|greater) vancouver\b")
+
+
+def _city_score(location: str, c: dict) -> float:
+    """Score for a posting that only names a city. Longest name first, so
+    "North Vancouver" isn't read as "Vancouver" even when only Vancouver is
+    listed in city_scores."""
+    loc = _REGION_RE.sub(" ", (location or "").lower())
+    cities = {k.lower(): v for k, v in (c.get("city_scores") or {}).items()}
+    for city in sorted({*cities, *METRO_CITIES}, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(city)}\b", loc):
+            return float(cities.get(city, c["unknown_location_score"]))
+    return c["unknown_location_score"]
+
+
+def with_hybrid_bonus(score: float, location_normalized: str, cfg: dict) -> float:
+    if location_normalized != "Hybrid":
+        return score
+    return min(score + cfg["commute"].get("hybrid_bonus", 0.0), 1.0)
+
+
 # ── public API ───────────────────────────────────────────────────────────────
 def estimate(location: str, location_normalized: str, is_remote: bool,
              cfg: dict) -> CommuteResult:
+    result = _estimate(location, location_normalized, is_remote, cfg)
+    if not result.is_remote:
+        result.score = with_hybrid_bonus(result.score, location_normalized, cfg)
+    return result
+
+
+def _estimate(location: str, location_normalized: str, is_remote: bool,
+              cfg: dict) -> CommuteResult:
     c = cfg["commute"]
     if is_remote or location_normalized == "Remote":
         return CommuteResult(score=c["remote_score"], is_remote=True)
@@ -119,19 +150,19 @@ def estimate(location: str, location_normalized: str, is_remote: bool,
         return CommuteResult(score=0.0)
 
     if not location or not _is_precise(location):
-        # City-level only ("Vancouver, BC") -> can't judge commute meaningfully.
-        return CommuteResult(score=c["unknown_location_score"])
+        # City-level only ("Vancouver, BC") -> judge by the city, if configured.
+        return CommuteResult(score=_city_score(location, c))
 
     geo = _geocode(location)
     if geo is None:
-        return CommuteResult(score=c["unknown_location_score"])
+        return CommuteResult(score=_city_score(location, c))
 
     lat, lng = geo
     station, walk_km = _nearest_station(lat, lng)
     if walk_km > 10:
         # Geocoded far from any Expo/Millennium station: either a bad geocode or
         # genuinely unserved. Don't emit a huge commute — treat as unknown.
-        return CommuteResult(score=c["unknown_location_score"], lat=lat, lng=lng)
+        return CommuteResult(score=_city_score(location, c), lat=lat, lng=lng)
     walk_min = (walk_km / c["walk_speed_kmh"]) * 60
     stops = transit_data.STATIONS[station][3]
     ride_min = stops * c["minutes_per_station"]

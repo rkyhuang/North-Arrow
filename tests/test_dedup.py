@@ -69,3 +69,13 @@ def test_pick_keeper_tiebreaks_on_id_for_stability(cfg):
     expected = min(a.id, b.id)
     keeper = dedup.pick_keeper([a, b], cfg)
     assert keeper.id == expected
+
+
+def test_closed_copy_does_not_hide_a_live_one(cfg):
+    from datetime import datetime, timedelta, timezone
+    old = datetime.now(timezone.utc) - timedelta(days=20)
+    live = make_job(source="indeed")
+    assert dedup.pick_keeper([make_job(source="pibc", link_dead=True), live], cfg) is live
+    assert dedup.pick_keeper([make_job(source="pibc", scraped_at=old), live], cfg) is live
+    applied = make_job(source="pibc", link_dead=True, stage="applied")
+    assert dedup.pick_keeper([applied, live], cfg) is applied

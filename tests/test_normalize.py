@@ -51,3 +51,27 @@ def test_in_metro_location_string_beats_remote_only_mentioned_in_description():
 def test_empty_location_is_unknown():
     assert normalize_location("") == ("Unknown", False)
     assert normalize_location(None) == ("Unknown", False)
+
+
+def test_hybrid_in_another_city_is_out_of_metro():
+    assert normalize_location("Toronto, ON", "hybrid work, 2 days in office")[0] == "Other"
+    assert normalize_location("Hybrid - Calgary, AB")[0] == "Other"
+
+
+def test_hybrid_without_a_named_city_stays_hybrid():
+    assert normalize_location("Hybrid")[0] == "Hybrid"
+    assert normalize_location("British Columbia, Canada", "hybrid schedule")[0] == "Hybrid"
+
+
+@pytest.mark.parametrize("location", [
+    "Hybrid - B.C.", "Hybrid (2 days on site)", "Acme Planning Ltd", "Multiple locations",
+])
+def test_hybrid_with_unrecognised_location_is_kept(location):
+    assert normalize_location(location, "hybrid schedule")[0] == "Hybrid"
+
+
+@pytest.mark.parametrize("description", [
+    "maintain our fleet of hybrid vehicles", "this is not a hybrid role",
+])
+def test_hybrid_word_without_hybrid_work(description):
+    assert normalize_location("Vancouver, BC", description)[0] == "Vancouver"

@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
+from datetime import datetime, timezone
 
 import config
 import db
@@ -42,7 +44,7 @@ _ENRICH_FIELDS = (
     "autonomy_evidence", "fit_summary", "seniority", "required_years",
     "required_credentials", "qualification", "missing_requirements",
 )
-from parsers.salary_cad import parse_salary
+from parsers.salary_cad import names_foreign_currency, parse_salary
 from parsers.role_classifier import classify_role
 from parsers.employment_classifier import classify_employment_type
 from parsers.org_classifier import classify_org
@@ -87,7 +89,10 @@ def raw_to_job(raw: dict, cfg: dict) -> Job:
     description = raw.get("description", "")
     blob = f"{title}\n{description}"
 
-    salary_min, salary_max, salary_raw = parse_salary(raw.get("salary_raw") or blob)
+    stated = raw.get("salary_raw") or ""
+    salary_min, salary_max, salary_raw = parse_salary(stated)
+    if not (salary_min or salary_max) and not names_foreign_currency(stated):
+        salary_min, salary_max, salary_raw = parse_salary(blob)
     role_type = classify_role(title, description)
     employment_type = classify_employment_type(title, description)
     org_type, org_size = classify_org(company, description)
@@ -181,6 +186,20 @@ def add_job(conn, raw: dict, cfg: dict, *, force_enrich: bool = False) -> Job:
     return job
 
 
+def _lookback_cfg(conn, source: str, cfg: dict) -> dict:
+    """cfg with jobspy.hours_old widened to cover the time since this source last
+    returned postings, so weeks with the computer off don't leave a hole. The
+    extra day covers postings the site was slow to index."""
+    last = db.last_scraped_at(conn, source)
+    if last is None:
+        return cfg
+    jobspy = cfg.get("jobspy", {})
+    usual = jobspy.get("hours_old", 168)
+    gap = math.ceil((datetime.now(timezone.utc) - last).total_seconds() / 3600) + 24
+    hours = max(usual, min(gap, jobspy.get("max_lookback_days", 45) * 24))
+    return {**cfg, "jobspy": {**jobspy, "hours_old": hours}}
+
+
 def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
     conn = db.connect()
     db.init_db(conn)
@@ -194,7 +213,7 @@ def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
             continue
         log.info("running source: %s", name)
         try:
-            raws = fetch(cfg)
+            raws = fetch(_lookback_cfg(conn, name, cfg))
         except Exception as e:  # noqa: BLE001
             log.error("source %s crashed: %s", name, e)
             continue

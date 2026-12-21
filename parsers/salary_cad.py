@@ -10,20 +10,19 @@ import re
 
 _NON_CAD = re.compile(r"\b(USD|US\$|GBP|EUR|AUD)\b|[£€]", re.I)
 
-# Each pattern yields a (low, high?) pair. Order matters: most specific first.
-_RANGE_PATTERNS = [
-    # $75K - $95K   /  $75k–95k
-    (re.compile(r"\$?\s*(\d{2,3})\s*[Kk]\s*[-–to]+\s*\$?\s*(\d{2,3})\s*[Kk]"), 1000),
-    # $75,000 - $95,000
-    (re.compile(r"\$?\s*(\d{2,3}),000\s*[-–to]+\s*\$?\s*(\d{2,3}),000"), 1000),
-]
-_SINGLE_PATTERNS = [
-    (re.compile(r"\$?\s*(\d{2,3})\s*[Kk]\+?\b"), 1000),          # $80K+
-    (re.compile(r"\$?\s*(\d{2,3}),000\b"), 1000),                 # $80,000
-]
-# Hourly: $35/hr, $35.50 per hour, $35-$45/hour
-_HOURLY_RANGE = re.compile(r"\$\s*(\d{1,3}(?:\.\d{1,2})?)\s*[-–to]+\s*\$?\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:/|\s*per\s*)\s*h", re.I)
-_HOURLY_SINGLE = re.compile(r"\$\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:/|\s*per\s*)\s*h", re.I)
+_AMOUNT = r"\$?\s*(\d{2,3},\d{3}|\d{5,6}|\d{2,3}(?=\s*[Kk]\b))(?:\.\d{1,2})?\s*([Kk]\b)?"
+_RANGE = re.compile(rf"(?<![\d,.]){_AMOUNT}\s*(?:[-–—]|to)\s*{_AMOUNT}(?![\d,])", re.I)
+_SINGLE = re.compile(rf"(?<![\d,.]){_AMOUNT}(?![\d,])", re.I)
+# Hourly: $35/hr, $35.50 per hour, $35-$45/hour, CAD 40 - 50 hourly
+_RATE = r"(?:\$|\bCAD)\s*(\d{1,3}(?:\.\d{1,2})?)"
+_PER_HOUR = r"\s*(?:(?:/|per|an)\s*h(?:ou)?r?\b|hour(?:ly)?\b)"
+_HOURLY_RANGE = re.compile(rf"{_RATE}\s*(?:[-–—]|to)\s*\$?\s*(\d{{1,3}}(?:\.\d{{1,2}})?){_PER_HOUR}", re.I)
+_HOURLY_SINGLE = re.compile(rf"{_RATE}{_PER_HOUR}", re.I)
+# A number only counts as pay with a dollar sign, or one of these close by.
+# Otherwise "a 50,000 sq ft warehouse" reads as a $50,000 salary.
+_PAY_CUE = re.compile(r"\bCAD\b|salary|\bpay\b|compensation|wage|per year|per annum|annual|yearly|/\s*y", re.I)
+_NOT_PAY = re.compile(r"\+?\s*(?:sq|square|sf\b|ft\b|m2|skus?\b|units|items|employees|people|staff|members|customers|students|pallets)", re.I)
+_CUE_WINDOW = 30
 
 _HOURS_PER_YEAR = 2080
 _MIN_PLAUSIBLE = 25_000
@@ -34,6 +33,23 @@ def _plausible(n: int | None) -> int | None:
     if n is None:
         return None
     return n if _MIN_PLAUSIBLE <= n <= _MAX_PLAUSIBLE else None
+
+
+def _annual(number: str, k: str | None) -> int | None:
+    n = int(number.replace(",", ""))
+    return _plausible(n * 1000 if k and n < 1000 else n)
+
+
+def _is_pay(text: str, m: re.Match) -> bool:
+    if _NOT_PAY.match(text, m.end()):
+        return False
+    if "$" in m.group(0):
+        return True
+    return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
+
+
+def names_foreign_currency(text: str) -> bool:
+    return bool(_NON_CAD.search(text or ""))
 
 
 def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
@@ -56,18 +72,17 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
         if val:
             return val, None, m.group(0).strip()
 
-    for pat, mult in _RANGE_PATTERNS:
-        m = pat.search(text)
-        if m:
-            lo = _plausible(int(m.group(1)) * mult)
-            hi = _plausible(int(m.group(2)) * mult)
+    for m in _RANGE.finditer(text):
+        if _is_pay(text, m):
+            # "75 - 95K" style ranges put the K on one side only.
+            k = m.group(2) or m.group(4)
+            lo, hi = _annual(m.group(1), k), _annual(m.group(3), k)
             if lo or hi:
                 return lo, hi, m.group(0).strip()
 
-    for pat, mult in _SINGLE_PATTERNS:
-        m = pat.search(text)
-        if m:
-            val = _plausible(int(m.group(1)) * mult)
+    for m in _SINGLE.finditer(text):
+        if _is_pay(text, m):
+            val = _annual(m.group(1), m.group(2))
             if val:
                 return val, None, m.group(0).strip()
 

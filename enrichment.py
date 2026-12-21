@@ -23,7 +23,7 @@ log = logging.getLogger("enrichment")
 ROLE_TYPES = (
     "urban_design, landscape_arch, planning, civic_innovation, architecture, "
     "interior_design, graphic_design, industrial_design, digital_design, "
-    "ops_design, design_adjacent, pm_only, admin, drafting_only, unknown"
+    "ops_design, logistics_ops, design_adjacent, pm_only, admin, drafting_only, unknown"
 )
 EMPLOYMENT_TYPES = "full_time, part_time, casual, on_call, seasonal, temporary, unknown"
 
@@ -44,24 +44,34 @@ def _profile_block(profile: dict) -> str:
     return "\n".join(parts)
 
 
+# Used when config.yaml's profile doesn't set target_fields / experience_level.
+_DEFAULT_FIELDS = ("design/spatial-planning/architecture, or a design-adjacent ops role "
+                   "— see profile")
+_DEFAULT_EXPERIENCE = ("an early-career 2025 design grad, ~1 yr non-design pro experience, "
+                       "no professional registration")
+
+
 def build_prompt(job, cfg: dict) -> str:
     profile = cfg.get("profile", {})
     max_chars = cfg["enrichment"].get("max_description_chars", 3000)
     desc = (job.description or "")[:max_chars]
+    fields = profile.get("target_fields") or _DEFAULT_FIELDS
+    if isinstance(fields, list):
+        fields = "; ".join(fields)
+    experience = str(profile.get("experience_level") or _DEFAULT_EXPERIENCE).strip()
     return f"""You assess whether a job posting fits a specific candidate AND whether the candidate is qualified for it. Be honest and grounded in the posting text.
 
 === CANDIDATE PROFILE ===
 {_profile_block(profile)}
 
 === QUALIFICATION RUBRIC ===
-First check whether the posting is even in the candidate's FIELD (design/spatial-planning/architecture,
-or a design-adjacent ops role — see profile). If the role's core discipline is unrelated to that field
+First check whether the posting is even in one of the candidate's FIELDS ({fields}). If the role's core discipline is unrelated to those fields
 entirely (e.g. software engineering, accounting, nursing, sales) regardless of its seniority, the verdict
 is "wrong_field" — do NOT use "overqualified" for this; "overqualified" is reserved for same-field
 seniority mismatches (see below), not different-profession mismatches.
 
-If it IS in the candidate's field, map the posting's seniority to a verdict for THIS candidate
-(an early-career 2025 design grad, ~1 yr non-design pro experience, no professional registration):
+If it IS in one of the candidate's fields, map the posting's seniority to a verdict for THIS candidate
+({experience}):
   - entry / junior / intern / coordinator / "designer I"  -> "qualified"
   - intermediate / "2-4 yrs"                               -> "stretch"
   - senior / principal / director / "5+ yrs"               -> "reach"
@@ -94,7 +104,7 @@ Description:
   "is_hierarchical": true/false/null,
   "has_values_alignment": true/false/null,
   "skills_leverage": ["which of the candidate's skills the role uses"],
-  "role_type_guess": "one of: {ROLE_TYPES} (ops_design = in-house design/space-planning role at a logistics, retail, or manufacturing company rather than a design studio)",
+  "role_type_guess": "one of: {ROLE_TYPES} (ops_design = in-house design/space-planning role at a logistics, retail, or manufacturing company rather than a design studio, including retail store planning; logistics_ops = logistics, warehouse or supply-chain role without a design remit)",
   "employment_type_guess": "one of: {EMPLOYMENT_TYPES} (unknown if the posting genuinely doesn't say — don't assume full_time just because it's not stated)",
   "org_type_guess": "studio_consultancy|municipal_govt|provincial_govt|large_eng_firm|developer|nonprofit_civic|unknown",
   "org_size_guess": "small|mid|large|unknown",

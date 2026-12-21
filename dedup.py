@@ -21,6 +21,7 @@ from itertools import combinations
 from rapidfuzz import fuzz
 
 import db
+import html_render
 from models import Job
 
 _WS_RE = re.compile(r"[^a-z0-9 ]")
@@ -114,13 +115,21 @@ def _priority(job: Job, order: dict[str, int], default: int) -> int:
 
 
 def pick_keeper(group: list[Job], cfg: dict) -> Job:
-    """The kept copy: prefer a direct/authoritative source (config-ranked)
+    """The kept copy: prefer one that still looks open, so a closed copy never
+    hides a live one, then a direct/authoritative source (config-ranked)
     over an aggregator, then the higher score, then the lexically-lower id
     for a stable tiebreak across re-runs."""
     priority_list = cfg.get("dedup", {}).get("source_priority", [])
     order = {name: i for i, name in enumerate(priority_list)}
     default = len(priority_list)
-    return min(group, key=lambda j: (_priority(j, order, default), -j.score, j.id))
+    stale_days = cfg.get("delivery", {}).get("digest_stale_after_days", 14)
+
+    def gone(j: Job) -> bool:
+        if j.stage or j.saved or j.dismissed:
+            return False  # you already acted on it; a repost shouldn't undo that
+        return bool(j.link_dead) or html_render.is_stale(j, stale_days)
+
+    return min(group, key=lambda j: (gone(j), _priority(j, order, default), -j.score, j.id))
 
 
 def run(conn, cfg: dict) -> dict:

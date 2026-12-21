@@ -8,13 +8,19 @@ Pulls from the current DB — run scrape.py first to refresh. Jobs at/above
 delivery.min_score_for_digest are the shortlist. Near-misses are appended only if
 delivery.show_near_misses is on (off by default: the point is a short, strong list).
 With nothing above the bar, the file is still written but no email is sent.
+
+Each posting is suggested by email once. Postings that were taken down, or that
+their source has stopped listing, are left out, and the final shortlist is
+checked against the live sites just before it goes out.
+
 If commute.google_maps.enabled is
 on (config.yaml) and GOOGLE_MAPS_API_KEY is set (.env), shortlisted jobs get a
 real transit-time refinement — see commute_precise.py.
 
 Jobs already in an active application stage (applied/interviewing/offer, set via
 mark.py) are excluded from the "apply now" suggestions and instead listed
-compactly in an "Application pipeline" tracker at the bottom. Closed stages
+compactly in an "Application pipeline" tracker at the bottom, until an "applied"
+one has had no movement for delivery.tracker_max_age_days. Closed stages
 (denied/withdrawn) drop out of the digest entirely.
 """
 from __future__ import annotations
@@ -25,7 +31,7 @@ import smtplib
 import ssl
 import sys
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -34,6 +40,7 @@ import commute_precise
 import config
 import db
 import html_render
+import linkcheck
 import logutil
 import scorer
 
@@ -111,7 +118,7 @@ def build_markdown(primary: list, near: list, tracked: list, cfg: dict,
                 out.append(_job_md(j, i, row_of.get(j.id)))
                 out.append("\n---\n")
     else:
-        out.append("_No postings cleared the bar this week._\n")
+        out.append("_No new postings cleared the bar this week._\n")
     if near:
         out.append("## Near misses (below the bar)\n")
         for i, j in enumerate(near, 1):
@@ -137,13 +144,59 @@ def _correct_score(job, cfg: dict) -> float:
     job.commute_min_precise) in place of the free bucket estimate. In-memory
     only — never written back to the DB; see commute_precise.py."""
     breakdown = dict(job.score_breakdown) if isinstance(job.score_breakdown, dict) else {}
-    breakdown["commute"] = commute._bucket_score(
-        job.commute_min_precise, cfg["commute"]["score_buckets"])
+    breakdown["commute"] = commute.with_hybrid_bonus(
+        commute._bucket_score(job.commute_min_precise, cfg["commute"]["score_buckets"]),
+        job.location_normalized, cfg)
     total, _breakdown, _disq = scorer.score_job(replace(job, score_breakdown=breakdown), cfg)
     return total
 
 
-def select(conn, cfg: dict, *, refine: bool = True) -> tuple[list, list, list]:
+# A copy of an emailed posting counts as the same opening if it turned up within
+# this many days. Later than that, the job is being advertised again.
+_SAME_OPENING_DAYS = 60
+
+
+def _already_emailed(conn) -> set[str]:
+    """Ids of postings already suggested by email, including the kept copy when
+    the one that was emailed has since been marked its duplicate."""
+    jobs = {j.id: j for j in db.query(conn, include_dismissed=True, include_duplicates=True)}
+    ids: set[str] = set()
+    for j in jobs.values():
+        if not j.emailed_at:
+            continue
+        ids.add(j.id)
+        keeper = jobs.get(j.duplicate_of)
+        if keeper and (not keeper.first_seen_at
+                       or linkcheck.aware(keeper.first_seen_at) - j.emailed_at < timedelta(days=_SAME_OPENING_DAYS)):
+            ids.add(keeper.id)
+    return ids
+
+
+def _in_tracker(job, max_age_days: int) -> bool:
+    """Old applications nobody answered drop off the email (the cockpit's
+    pipeline board still has them). Interviews and offers always stay."""
+    days = html_render.days_in_stage(job)
+    return job.stage != "applied" or days is None or days <= max_age_days
+
+
+def _take_live(conn, jobs: list, cap: int, blocked: set[str]) -> list:
+    """The first `cap` jobs whose posting isn't confirmed closed right now.
+    Stops after 3 * cap checks so a bad week can't turn into a long crawl."""
+    live = []
+    for job in jobs[:cap * 3]:
+        if len(live) == cap:
+            break
+        linkcheck.check_job(conn, job, blocked)
+        if not job.link_dead:  # inconclusive keeps the last verdict
+            live.append(job)
+    return live
+
+
+def select(conn, cfg: dict, *, refine: bool = True,
+           verify: bool = False, include_emailed: bool = False) -> tuple[list, list, list]:
+    """(primary, near, tracked). `verify` checks the shortlist against the live
+    sites, which makes one web request per posting. `include_emailed` keeps
+    postings that already went out."""
     d = cfg["delivery"]
     thr = d["min_score_for_digest"]
     cap = d.get("max_jobs_in_digest", 25)
@@ -151,6 +204,14 @@ def select(conn, cfg: dict, *, refine: bool = True) -> tuple[list, list, list]:
     # Jobs already in an active pipeline stage go to the tracker, not the
     # suggestions. `open_jobs` are the ones with no stage set yet.
     open_jobs, tracked = html_render.split_by_stage(ranked)
+    tracked = [j for j in tracked if _in_tracker(j, d.get("tracker_max_age_days", 45))]
+
+    stale_days = d.get("digest_stale_after_days", 14)
+    emailed = set() if include_emailed or d.get("repeat_listings", False) else _already_emailed(conn)
+    open_jobs = [j for j in open_jobs
+                 if (not j.link_dead or (verify and linkcheck.relisted(j)))
+                 and not html_render.is_stale(j, stale_days)
+                 and j.id not in emailed]
 
     if refine:
         # Jobs whose free-estimate score is close enough to the cutoff that a
@@ -170,9 +231,16 @@ def select(conn, cfg: dict, *, refine: bool = True) -> tuple[list, list, list]:
         if resorted:
             open_jobs.sort(key=lambda j: j.score, reverse=True)
 
-    primary = [j for j in open_jobs if j.score >= thr][:cap]
-    near = ([j for j in open_jobs if 0 < j.score < thr][:5]
-            if d.get("show_near_misses", False) and len(primary) < 5 else [])
+    primary = [j for j in open_jobs if j.score >= thr]
+    verify = verify and cfg.get("link_check", {}).get("enabled", True)
+    blocked: set[str] = set()
+    if verify:
+        primary = _take_live(conn, primary, cap, blocked)
+    primary = primary[:cap]
+    near = []
+    if d.get("show_near_misses", False) and len(primary) < 5:
+        near = [j for j in open_jobs if 0 < j.score < thr]
+        near = _take_live(conn, near, 5, blocked) if verify else near[:5]
     if refine:
         # Real transit time (display only, doesn't affect ranking) for whatever
         # made the shortlist but wasn't already refined above as borderline.
@@ -185,6 +253,8 @@ def write_file(md: str, cfg: dict) -> Path:
     out_dir = Path(__file__).with_name(d.get("digest_dir", "digests"))
     out_dir.mkdir(exist_ok=True)
     path = out_dir / f"digest_{date.today().isoformat()}.md"
+    if path.exists():  # keep the earlier list; what it emailed isn't listed again
+        path = out_dir / f"digest_{datetime.now():%Y-%m-%d_%H%M%S}.md"
     path.write_text(md, encoding="utf-8")
     return path
 
@@ -219,7 +289,7 @@ def run(cfg: dict, *, write: bool = True, email: bool = True,
         to_stdout: bool = False) -> str:
     conn = db.connect()
     db.init_db(conn)
-    primary, near, tracked = select(conn, cfg)
+    primary, near, tracked = select(conn, cfg, verify=not to_stdout)
     row_of = row_numbers(conn)
     md = build_markdown(primary, near, tracked, cfg, row_of)
     d = cfg["delivery"]
@@ -230,10 +300,11 @@ def run(cfg: dict, *, write: bool = True, email: bool = True,
         path = write_file(md, cfg)
         log.info("wrote %s", path)
     if email and d.get("send_email", False) and not primary:
-        log.info("no postings cleared the bar — skipping email")
+        log.info("no new postings cleared the bar — skipping email")
     elif email and d.get("send_email", False):
         html_body = html_render.digest_html(primary, near, tracked, cfg, row_of)
         if send_email(md, html_body, len(primary), cfg):
+            db.mark_emailed(conn, [j.id for j in primary + near])
             db.clear_new_flags(conn)  # only clear once successfully delivered
     conn.close()
     return md

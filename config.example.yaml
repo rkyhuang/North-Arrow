@@ -43,6 +43,13 @@ commute:
     - { max_min: 9999, score: 0.15 }
   remote_score: 0.9
   unknown_location_score: 0.55
+  # Optional: scores for postings that only name a city, which most do. Cities
+  # not listed get unknown_location_score.
+  # city_scores:
+  #   vancouver: 0.85
+  #   burnaby: 0.7
+  # Optional: added to the commute score of hybrid roles (fewer trips a week).
+  # hybrid_bonus: 0.15
   # Optional real-transit-time refinement (Google Distance Matrix, transit
   # mode). Needs GOOGLE_MAPS_API_KEY in .env; skipped if missing. Jobs whose
   # free-estimate score lands within correction_margin of
@@ -75,6 +82,13 @@ scoring:
     - "landscape_arch"
     - "planning"
     - "civic_innovation"
+  # Optional: how much you want each kind of role, 0 to 1 (role types are listed
+  # in enrichment.py). Types not listed get role_type_default.
+  # role_type_scores:
+  #   urban_design: 1.0
+  #   ops_design: 0.9
+  #   logistics_ops: 0.7
+  # role_type_default: 0.3
   target_firms: []            # company names that earn a bonus
   target_firm_bonus: 0.10
   # Mission/values signal only (equity-minded, community-centered,
@@ -118,6 +132,13 @@ disqualifiers:
 profile:
   summary: >
     A short description of who you are and what kind of role you want.
+  # Optional: fields that count as yours. Postings outside them are marked
+  # "wrong field" and scored near zero.
+  # target_fields:
+  #   - "urban design and planning"
+  #   - "logistics and warehouse operations"
+  # Optional: one line the LLM uses to judge whether you're qualified.
+  # experience_level: "early-career design grad, 1 year of professional experience"
   wants:
     - "The kinds of work and environments you want"
   avoids:
@@ -168,6 +189,9 @@ dedup:
 jobspy:
   results_wanted: 30
   hours_old: 192   # 8 days — overlaps a weekly run
+  # After a gap (computer off, or a site failed), each source looks back to when
+  # it last returned postings instead, up to this many days.
+  max_lookback_days: 45
   # Keywords are batched into multiple OR-queries of this size so every
   # keyword in search_queries.keywords actually gets searched, not just the
   # first N. More batches = more requests per run.
@@ -212,6 +236,14 @@ delivery:
   min_score_for_digest: 0.70
   max_jobs_in_digest: 8
   show_near_misses: false
+  # Each posting is emailed once. Set true to repeat the current top postings
+  # every week until they close.
+  repeat_listings: false
+  # The email leaves out postings their source hasn't listed for this many days.
+  digest_stale_after_days: 14
+  # "Applied" jobs drop off the email's pipeline tracker after this many days
+  # without movement. They stay on the cockpit's pipeline board.
+  tracker_max_age_days: 45
   # A posting not seen on its source for this many days is flagged "stale" in the
   # report and web cockpit (hidden by default, toggleable). Jobs you're tracking
   # (a pipeline stage or marked interested) are never stale.
@@ -234,12 +266,12 @@ cover_letter:
 # a source letterpdf.py should have to parse). Whole section optional; a
 # missing field just leaves that part of the header blank.
 letterhead:
-  name: "Ricky Huang"
-  pronouns: "(he/him)"
-  phone: "647-856-3756"
-  email: "rkyhuang03@gmail.com"
-  location: "Vancouver, BC"
-  website: "linktr.ee/rkyhuang"
+  name: "Your Name"
+  pronouns: ""
+  phone: "555-555-0100"
+  email: "you@example.com"
+  location: "Your City, Province"
+  website: "example.com"
 
 # ── Sources to run ───────────────────────────────────────────────────────────
 sources:
