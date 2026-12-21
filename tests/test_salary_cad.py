@@ -109,6 +109,8 @@ def test_a_requisition_number_is_not_the_salary():
     ("$75,000-$95K", (75_000, 95_000)),
     ("$95-75K", (None, None)),            # backwards, so not a range
     ("$75-95,000 sq ft", (None, None)),
+    ("Salary: $85,000 per year. Manage projects of $50-100K.", (85_000, None)),
+    ("Manage projects of $50-100K. Salary: $85,000 per year.", (85_000, None)),
 ])
 def test_ranges_that_shorten_one_figure(text, expected):
     assert parse_salary(text)[:2] == expected

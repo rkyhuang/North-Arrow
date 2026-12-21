@@ -48,12 +48,16 @@ def _annual(number: str, k: str | None) -> int | None:
     return _plausible(n * 1000 if k and n < 1000 else n)
 
 
+def _near_pay_cue(text: str, m: re.Match) -> bool:
+    return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
+
+
 def _is_pay(text: str, m: re.Match) -> bool:
     if _NOT_PAY.match(text, m.end()):
         return False
     if "$" in m.group(0):
         return True
-    return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
+    return _near_pay_cue(text, m)
 
 
 def _is_money(text: str, m: re.Match) -> bool:
@@ -99,13 +103,16 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
             if lo or hi:
                 return lo, hi, m.group(0).strip()
 
+    singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m)]
     for m in _SHORT_RANGE.finditer(text):
         lo, hi = _annual(m.group(1), "K"), _annual(m.group(2), m.group(3))
-        if lo and hi and lo <= hi and _is_pay(text, m):
+        # A full figure stated as pay elsewhere wins, so "$50-100K projects" can't replace it.
+        stated = any(_is_money(text, s) and _near_pay_cue(text, s) and _annual(s.group(1), s.group(2))
+                     for s in singles if s.end() <= m.start() or s.start() >= m.end())
+        if lo and hi and lo <= hi and _is_pay(text, m) and not stated:
             return lo, hi, m.group(0).strip()
 
     # Figures marked as money first, so a requisition number isn't taken as the pay.
-    singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m)]
     for m in sorted(singles, key=lambda m: not _is_money(text, m)):
         val = _annual(m.group(1), m.group(2))
         if val:
