@@ -216,6 +216,9 @@ def render_letter_pdf(job, cfg: dict) -> Path:
             f"No saved letter at {path} — draft one first: "
             f"python coverletter.py {job.id}")
     header, body = coverletter._split_letter(path.read_text(encoding="utf-8"))
+    paragraphs = _paragraphs(body)
+    if not paragraphs:
+        raise LetterPDFError(f"The saved letter at {path} has no text, so no PDF was made.")
     drafted = _parse_drafted_date(header)
 
     letterhead = cfg.get("letterhead", {})
@@ -234,7 +237,7 @@ def render_letter_pdf(job, cfg: dict) -> Path:
         "Bold", parent=body_style, fontName="CenturySchoolbook-Bold", spaceAfter=0,
     )
 
-    flowables = [Paragraph(escape(p), body_style) for p in _paragraphs(body)]
+    flowables = [Paragraph(escape(p), body_style) for p in paragraphs]
     flowables += [
         Spacer(1, _LEADING),
         Paragraph("Sincerely,", body_style),
