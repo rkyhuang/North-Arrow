@@ -21,7 +21,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from flask import Flask, abort, make_response, request
+from flask import Flask, abort, g, make_response, request
 from markupsafe import escape
 
 import appquestions
@@ -646,7 +646,15 @@ def create_app(db_path=db.DB_PATH) -> Flask:
                 abort(403)
 
     def get_conn():
-        return db.connect(db_path)
+        """A connection that is closed when the request ends, even on a 404 or an error."""
+        conn = db.connect(db_path)
+        g.setdefault("conns", []).append(conn)
+        return conn
+
+    @app.teardown_appcontext
+    def _close_conns(_exc):
+        for conn in g.pop("conns", []):
+            conn.close()
 
     def _job_or_404(conn, job_id: str):
         job = db.get(conn, job_id)
