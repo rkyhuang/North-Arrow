@@ -55,6 +55,8 @@ _CONDITIONAL_RE = re.compile(r"\b(?:until|till|unless|once|when|after|if)\b[^.!?
 _HIDDEN_STYLE_RE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
 # Where LinkedIn sends visitors when a posting has expired.
 _EXPIRED_URL = "expired_jd_redirect"
+# Greenhouse sends visitors of a closed job to the company's job list instead.
+_GREENHOUSE_CLOSED_RE = re.compile(r"greenhouse\.io/[^?#]*\?(?:[^#]*&)?error=true", re.I)
 # Landing on a sign-in page says nothing about the posting itself.
 _LOGIN_URL_RE = re.compile(r"/(?:authwall|login|signin|signup|uas/login)\b", re.I)
 
@@ -96,7 +98,7 @@ def check_url(url: str, blocked: set[str] | None = None) -> bool | None:
         blocked.add(_host(url))
     if resp.status_code >= 400:
         return None  # e.g. 403 bot-blocked, 429 rate-limited — can't tell, don't guess
-    if _EXPIRED_URL in resp.url:
+    if _EXPIRED_URL in resp.url or _GREENHOUSE_CLOSED_RE.search(resp.url):
         return True
     if _LOGIN_URL_RE.search(resp.url):
         return None

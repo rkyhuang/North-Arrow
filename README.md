@@ -54,8 +54,10 @@ Live: PIBC, CSLA, Indeed and LinkedIn (both via
 [python-jobspy](https://github.com/speedyapply/JobSpy), which gets through
 without a proxy at this search's volume), City of Vancouver, municipal Taleo
 boards (Burnaby/New Westminster/Richmond), North Shore (District + City of
-North Vancouver), Port Moody, Coquitlam, and one firm-direct source (Concrete
-Cashmere Designs).
+North Vancouver), Port Moody, Coquitlam, one firm-direct source (Concrete
+Cashmere Designs), and any employers you list under `company_boards` in the
+config, as long as they post through Greenhouse, Lever, Ashby or ADP Workforce
+Now (`source_company_boards.py`).
 
 Confirmed scrapable but not yet built: Job Bank (jobbank.gc.ca), Eluta.ca,
 BCJobs.ca — see open issues.

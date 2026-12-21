@@ -116,20 +116,25 @@ def _priority(job: Job, order: dict[str, int], default: int) -> int:
 
 def pick_keeper(group: list[Job], cfg: dict) -> Job:
     """The kept copy: prefer one that still looks open, so a closed copy never
-    hides a live one, then a direct/authoritative source (config-ranked)
-    over an aggregator, then the higher score, then the lexically-lower id
+    hides a live one, then one you already acted on, so a copy from another
+    source can't bring it back, then one within reach, then a
+    direct/authoritative source (config-ranked) over an aggregator, then the higher score, then the lexically-lower id
     for a stable tiebreak across re-runs."""
     priority_list = cfg.get("dedup", {}).get("source_priority", [])
     order = {name: i for i, name in enumerate(priority_list)}
     default = len(priority_list)
     stale_days = cfg.get("delivery", {}).get("digest_stale_after_days", 14)
 
+    def acted_on(j: Job) -> bool:
+        return bool(j.stage or j.saved or j.dismissed)
+
     def gone(j: Job) -> bool:
-        if j.stage or j.saved or j.dismissed:
+        if acted_on(j):
             return False  # you already acted on it; a repost shouldn't undo that
         return bool(j.link_dead) or html_render.is_stale(j, stale_days)
 
-    return min(group, key=lambda j: (gone(j), _priority(j, order, default), -j.score, j.id))
+    return min(group, key=lambda j: (gone(j), not acted_on(j), j.disqualifier == "out_of_metro",
+                                     _priority(j, order, default), -j.score, j.id))
 
 
 def run(conn, cfg: dict) -> dict:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import dedup
 from conftest import make_job
 
@@ -79,3 +81,17 @@ def test_closed_copy_does_not_hide_a_live_one(cfg):
     assert dedup.pick_keeper([make_job(source="pibc", scraped_at=old), live], cfg) is live
     applied = make_job(source="pibc", link_dead=True, stage="applied")
     assert dedup.pick_keeper([applied, live], cfg) is applied
+
+
+@pytest.mark.parametrize("state", [{"stage": "applied"}, {"dismissed": True}])
+def test_a_preferred_source_does_not_undo_what_you_did(cfg, state):
+    cfg = {**cfg, "dedup": {**cfg.get("dedup", {}), "source_priority": ["company_boards", "linkedin"]}}
+    mine = make_job(source="linkedin", **state)
+    assert dedup.pick_keeper([make_job(source="company_boards"), mine], cfg) is mine
+
+
+def test_an_out_of_reach_copy_does_not_hide_a_reachable_one(cfg):
+    cfg = {**cfg, "dedup": {**cfg.get("dedup", {}), "source_priority": ["company_boards", "linkedin"]}}
+    near = make_job(source="linkedin")
+    far = make_job(source="company_boards", disqualifier="out_of_metro")
+    assert dedup.pick_keeper([far, near], cfg) is near

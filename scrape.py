@@ -58,7 +58,7 @@ from scrapers import (
     source_indeed, source_linkedin, source_pibc, source_csla, source_vancouver,
     source_municipal_taleo, source_north_shore, source_port_moody,
     source_coquitlam, source_concrete_cashmere, source_jobbank, source_eluta,
-    source_bcjobs, source_ubc_workday, source_icbc,
+    source_bcjobs, source_ubc_workday, source_icbc, source_company_boards,
 )
 
 SOURCES = {
@@ -77,6 +77,7 @@ SOURCES = {
     "concrete_cashmere": source_concrete_cashmere.fetch,
     "ubc_workday": source_ubc_workday.fetch,
     "icbc": source_icbc.fetch,
+    "company_boards": source_company_boards.fetch,  # employers named in config company_boards
     # archinect / idealist / more firm_direct targets land in later phases
 }
 
@@ -159,7 +160,7 @@ def _maybe_enrich(conn, job: Job, cfg: dict, stats: dict, *, force: bool = False
     existing = None if force else db.get(conn, job.id)
     if existing and existing.enriched:
         # Reuse prior enrichment — daily re-runs only pay for genuinely new jobs.
-        for k in (*_ENRICH_FIELDS, "role_type", "org_type", "org_size"):
+        for k in (*_ENRICH_FIELDS, "role_type", "employment_type", "org_type", "org_size"):
             setattr(job, k, getattr(existing, k))
         job.enriched = True
         return
@@ -200,6 +201,20 @@ def _lookback_cfg(conn, source: str, cfg: dict) -> dict:
     return {**cfg, "jobspy": {**jobspy, "hours_old": hours}}
 
 
+def _close_unlisted(conn) -> int:
+    """Mark stored company_boards postings as closed once their employer's feed no
+    longer has them. They reopen by themselves if they are listed again."""
+    closed = 0
+    for job in db.query(conn, include_dismissed=True, include_duplicates=True):
+        if job.source != source_company_boards.SOURCE or job.link_dead:
+            continue
+        for prefix, open_ids in source_company_boards.listed.items():
+            if job.external_id.startswith(prefix) and job.external_id not in open_ids:
+                db.set_link_dead(conn, job.id, True)
+                closed += 1
+    return closed
+
+
 def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
     conn = db.connect()
     db.init_db(conn)
@@ -232,6 +247,8 @@ def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
                 log.error("skipping %s item %r: %s", name, raw.get("external_id"), e)
                 continue
             stats["new" if is_new else "updated"] += 1
+        if name == source_company_boards.SOURCE and not dry_run:
+            log.info("company boards: %d posting(s) taken down", _close_unlisted(conn))
     if not dry_run:
         dedup_stats = dedup.run(conn, cfg)
         stats["duplicates"] = dedup_stats["duplicates"]
