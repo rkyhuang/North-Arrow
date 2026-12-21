@@ -144,8 +144,9 @@ def _correct_score(job, cfg: dict) -> float:
     job.commute_min_precise) in place of the free bucket estimate. In-memory
     only — never written back to the DB; see commute_precise.py."""
     breakdown = dict(job.score_breakdown) if isinstance(job.score_breakdown, dict) else {}
-    breakdown["commute"] = commute._bucket_score(
-        job.commute_min_precise, cfg["commute"]["score_buckets"])
+    breakdown["commute"] = commute.with_hybrid_bonus(
+        commute._bucket_score(job.commute_min_precise, cfg["commute"]["score_buckets"]),
+        job.location_normalized, cfg)
     total, _breakdown, _disq = scorer.score_job(replace(job, score_breakdown=breakdown), cfg)
     return total
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import commute
 
 
@@ -70,3 +72,17 @@ def test_normal_geocode_near_station_produces_a_real_bucket_score(cfg, monkeypat
     assert result.commute_min is not None
     assert result.nearest_station == station_name
     assert result.score in {b["score"] for b in cfg["commute"]["score_buckets"]}
+
+
+def test_city_only_location_uses_city_scores(cfg):
+    cfg["commute"]["city_scores"] = {"vancouver": 0.9, "north vancouver": 0.4}
+    assert commute.estimate("Vancouver, BC", "Vancouver", False, cfg).score == 0.9
+    assert commute.estimate("North Vancouver, BC", "Vancouver", False, cfg).score == 0.4
+    unlisted = commute.estimate("Delta, BC", "Vancouver", False, cfg)
+    assert unlisted.score == cfg["commute"]["unknown_location_score"]
+
+
+def test_hybrid_bonus_is_capped(cfg):
+    cfg["commute"].update(city_scores={"vancouver": 0.9, "surrey": 0.3}, hybrid_bonus=0.15)
+    assert commute.estimate("Surrey, BC", "Hybrid", False, cfg).score == pytest.approx(0.45)
+    assert commute.estimate("Vancouver, BC", "Hybrid", False, cfg).score == 1.0

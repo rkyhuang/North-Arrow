@@ -43,6 +43,13 @@ commute:
     - { max_min: 9999, score: 0.15 }
   remote_score: 0.9
   unknown_location_score: 0.55
+  # Optional: scores for postings that only name a city, which most do. Cities
+  # not listed get unknown_location_score.
+  # city_scores:
+  #   vancouver: 0.85
+  #   burnaby: 0.7
+  # Optional: added to the commute score of hybrid roles (fewer trips a week).
+  # hybrid_bonus: 0.15
   # Optional real-transit-time refinement (Google Distance Matrix, transit
   # mode). Needs GOOGLE_MAPS_API_KEY in .env; skipped if missing. Jobs whose
   # free-estimate score lands within correction_margin of
@@ -75,6 +82,13 @@ scoring:
     - "landscape_arch"
     - "planning"
     - "civic_innovation"
+  # Optional: how much you want each kind of role, 0 to 1 (role types are listed
+  # in enrichment.py). Types not listed get role_type_default.
+  # role_type_scores:
+  #   urban_design: 1.0
+  #   ops_design: 0.9
+  #   logistics_ops: 0.7
+  # role_type_default: 0.3
   target_firms: []            # company names that earn a bonus
   target_firm_bonus: 0.10
   # Mission/values signal only (equity-minded, community-centered,
@@ -118,6 +132,13 @@ disqualifiers:
 profile:
   summary: >
     A short description of who you are and what kind of role you want.
+  # Optional: fields that count as yours. Postings outside them are marked
+  # "wrong field" and scored near zero.
+  # target_fields:
+  #   - "urban design and planning"
+  #   - "logistics and warehouse operations"
+  # Optional: one line the LLM uses to judge whether you're qualified.
+  # experience_level: "early-career design grad, 1 year of professional experience"
   wants:
     - "The kinds of work and environments you want"
   avoids:

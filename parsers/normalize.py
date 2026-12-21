@@ -23,6 +23,16 @@ _REMOTE = ["remote", "work from home", "wfh", "anywhere", "fully remote"]
 _HYBRID = ["hybrid", "flexible location", "partially remote"]
 
 
+# A hybrid job somewhere unnamed ("Hybrid", "Hybrid - Canada") could still be local.
+_NO_CITY_RE = re.compile(r"canada|british columbia|\bbc\b|\bca\b|[^a-z]")
+
+
+def _names_other_city(loc: str) -> bool:
+    for term in _HYBRID:
+        loc = loc.replace(term, "")
+    return bool(_NO_CITY_RE.sub("", loc))
+
+
 def _has(text: str, terms: list[str]) -> bool:
     return any(t in text for t in terms)
 
@@ -41,7 +51,8 @@ def normalize_location(location: str, description: str = "") -> tuple[str, bool]
 
     if is_remote and not in_metro:
         return "Remote", True
-    if is_hybrid:
+    # Hybrid still means office days, so a hybrid job in another city is out.
+    if is_hybrid and (in_metro or not _names_other_city(loc)):
         return "Hybrid", False
     if "vancouver" in loc:
         return "Vancouver", is_remote

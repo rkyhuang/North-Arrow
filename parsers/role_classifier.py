@@ -54,6 +54,15 @@ ROLE_SIGNALS: dict[str, list[str]] = {
         "workplace design", "workplace strategy", "facilities design",
         "facilities planning", "distribution center design",
         "corporate real estate design", "warehouse design",
+        "store planner", "store planning", "store design",
+        "retail planner", "retail space planning",
+    ],
+    # ── Logistics and warehouse operations without a design remit ──
+    "logistics_ops": [
+        "logistics coordinator", "logistics specialist", "logistics analyst",
+        "warehouse operations", "warehouse project", "distribution planner",
+        "supply chain analyst", "supply chain coordinator",
+        "supply chain planner", "supply chain project", "continuous improvement",
     ],
     # ── Service / CX design — designing the customer/experience journey
     # itself (tech, finance, etc.), distinct from ops_design (designing a
