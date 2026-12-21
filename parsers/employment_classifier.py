@@ -28,6 +28,24 @@ EMPLOYMENT_SIGNALS: dict[str, list[str]] = {
 }
 
 
+# For a job type the employer states outright. Order matters: "Temporary Full-Time"
+# and "Full-time contract" are still short-term jobs.
+_LABEL_WORDS = [
+    ("temporary", ("temp", "contract", "fixed", "term", "intern", "co-op")),
+    ("seasonal", ("season",)),
+    ("casual", ("casual",)),
+    ("on_call", ("on-call", "on call", "relief", "auxiliary")),
+    ("part_time", ("part",)),
+    ("full_time", ("full", "permanent", "regular")),
+]
+
+
+def employment_type_from_label(label: str | None) -> str | None:
+    """The type named by an employer's own job-type field, or None if unclear."""
+    text = (label or "").lower()
+    return next((kind for kind, words in _LABEL_WORDS if any(w in text for w in words)), None)
+
+
 def _count_hits(terms: list[str], title: str, body: str) -> float:
     score = 0.0
     for t in terms:

@@ -46,7 +46,7 @@ _ENRICH_FIELDS = (
 )
 from parsers.salary_cad import names_foreign_currency, parse_salary
 from parsers.role_classifier import classify_role
-from parsers.employment_classifier import classify_employment_type
+from parsers.employment_classifier import classify_employment_type, employment_type_from_label
 from parsers.org_classifier import classify_org
 from parsers.normalize import normalize_location
 
@@ -95,7 +95,8 @@ def raw_to_job(raw: dict, cfg: dict) -> Job:
     if not (salary_min or salary_max) and not names_foreign_currency(stated):
         salary_min, salary_max, salary_raw = parse_salary(blob)
     role_type = classify_role(title, description)
-    employment_type = classify_employment_type(title, description)
+    employment_type = (employment_type_from_label(raw.get("job_type"))
+                       or classify_employment_type(title, description))
     org_type, org_size = classify_org(company, description)
     loc_norm, is_remote = normalize_location(location, description)
     com = commute.estimate(location, loc_norm, is_remote, cfg)
@@ -201,17 +202,18 @@ def _lookback_cfg(conn, source: str, cfg: dict) -> dict:
     return {**cfg, "jobspy": {**jobspy, "hours_old": hours}}
 
 
-def _close_unlisted(conn) -> int:
-    """Mark stored company_boards postings as closed once their employer's feed no
-    longer has them. They reopen by themselves if they are listed again."""
+def _match_feeds(conn) -> int:
+    """Close stored company_boards postings their employer's feed no longer has, and
+    reopen any it lists again. Returns how many were closed."""
     closed = 0
     for job in db.query(conn, include_dismissed=True, include_duplicates=True):
-        if job.source != source_company_boards.SOURCE or job.link_dead:
+        if job.source != source_company_boards.SOURCE:
             continue
         for prefix, open_ids in source_company_boards.listed.items():
-            if job.external_id.startswith(prefix) and job.external_id not in open_ids:
-                db.set_link_dead(conn, job.id, True)
-                closed += 1
+            gone = job.external_id not in open_ids
+            if job.external_id.startswith(prefix) and gone != bool(job.link_dead):
+                db.set_link_dead(conn, job.id, gone)
+                closed += gone
     return closed
 
 
@@ -248,7 +250,7 @@ def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
                 continue
             stats["new" if is_new else "updated"] += 1
         if name == source_company_boards.SOURCE and not dry_run:
-            log.info("company boards: %d posting(s) taken down", _close_unlisted(conn))
+            log.info("company boards: %d posting(s) taken down", _match_feeds(conn))
     if not dry_run:
         dedup_stats = dedup.run(conn, cfg)
         stats["duplicates"] = dedup_stats["duplicates"]

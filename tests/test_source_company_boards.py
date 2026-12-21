@@ -97,20 +97,21 @@ def test_greenhouse(monkeypatch, cfg):
 def test_lever_reads_pay_and_hybrid(monkeypatch, cfg):
     def respond(url, params):
         return [{"id": "a1", "text": "Analyst", "hostedUrl": "https://jobs.lever.co/acme/a1", "country": "CA",
-                 "workplaceType": "hybrid", "createdAt": 1790359545028, "descriptionPlain": "Improve things.",
-                 "categories": {"location": "North Vancouver, BC", "allLocations": ["North Vancouver, BC"]},
+                 "workplaceType": "hybrid", "createdAt": 1790359545028, "descriptionPlain": "Improve our seasonal collections.",
+                 "categories": {"commitment": "Full-time", "location": "North Vancouver, BC", "allLocations": ["North Vancouver, BC"]},
                  "lists": [{"text": "Compensation:", "content": "<li>CAD$82,000 - CAD$108,000</li>"}],
                  "additionalPlain": "Benefits."}]
     [raw] = _fetch(monkeypatch, cfg, {"name": "Acme", "system": "lever", "board": "acme"}, respond)
     job = raw_to_job(raw, cfg)
     assert job.location_normalized == "Hybrid"
+    assert job.employment_type == "full_time"  # not "seasonal"
     assert (job.salary_min, job.salary_max) == (82000, 108000)
-    assert "Improve things." in job.description and "Benefits." in job.description
+    assert "Improve our seasonal" in job.description and "Benefits." in job.description
 
 
 def test_ashby_uses_every_location_and_skips_unlisted(monkeypatch, cfg):
     def respond(url, params):
-        base = {"jobUrl": "https://jobs.ashbyhq.com/acme/x", "descriptionPlain": "Text", "workplaceType": "OnSite",
+        base = {"jobUrl": "https://jobs.ashbyhq.com/acme/x", "descriptionPlain": "Text", "workplaceType": "OnSite", "employmentType": "FullTime",
                 "publishedAt": "2026-12-01T10:00:00.000+00:00", "location": "New York",
                 "address": {"postalAddress": {"addressCountry": "USA"}},
                 "secondaryLocations": [{"location": "Head Office", "address": {
@@ -124,6 +125,7 @@ def test_ashby_uses_every_location_and_skips_unlisted(monkeypatch, cfg):
     [job] = _fetch(monkeypatch, cfg, {"name": "Acme", "system": "ashby", "board": "acme"}, respond)
     assert job["title"] == "Ops"
     assert job["location"] == "Head Office, Vancouver, British Columbia, Canada"
+    assert job["description"].startswith("Job type: Full Time\n")
     assert raw_to_job(job, cfg).salary_min is None  # US dollars aren't recorded as Canadian
 
 
@@ -153,6 +155,18 @@ def test_adp_reads_every_page_once(monkeypatch, cfg, first_row):
     assert jobs[0]["description"] == "Lay out stores"
     assert jobs[0]["url"].endswith("cid=cid&ccId=7_2&type=MP&lang=en_CA&jobId=500")
     assert raw_to_job(jobs[0], cfg).salary_max == 90000
+
+
+@pytest.mark.parametrize("label, description, expected", [
+    ("Full Time", "Provide relief coverage as needed for seasonal launches.", "full_time"),
+    ("Temporary Full-Time", "", "temporary"),
+    ("Part-time", "Benefits for full-time staff.", "part_time"),
+    ("Corporate", "This is a casual role.", "casual"),
+    (None, "This is a full-time role.", "full_time"),
+])
+def test_stated_job_type_beats_the_description(cfg, label, description, expected):
+    raw = {"source": "x", "external_id": "1", "title": "Planner", "description": description, "job_type": label}
+    assert raw_to_job(raw, cfg).employment_type == expected
 
 
 def test_adp_only_opens_reachable_jobs(monkeypatch, cfg):
@@ -186,7 +200,7 @@ def test_a_bad_adp_posting_is_skipped_but_still_counts_as_open(monkeypatch, cfg)
         "adp:cid:19000101_000001:": {f"adp:cid:19000101_000001:9_{n}" for n in (1, 2, 3)}}
 
 
-def test_taken_down_postings_are_closed(monkeypatch, cfg, tmp_path, job_factory):
+def test_stored_postings_follow_the_feed(monkeypatch, cfg, tmp_path, job_factory):
     conn = db.connect(tmp_path / "jobs.db")
     db.init_db(conn)
     jobs = {i: job_factory(source=src, external_id=i) for src, i in [
@@ -195,8 +209,12 @@ def test_taken_down_postings_are_closed(monkeypatch, cfg, tmp_path, job_factory)
     for job in jobs.values():
         db.upsert(conn, job)
     monkeypatch.setattr(boards, "listed", {"lever:acme:": {"lever:acme:open"}})
-    assert scrape._close_unlisted(conn) == 1
+    assert scrape._match_feeds(conn) == 1
     assert [i for i, j in jobs.items() if db.get(conn, j.id).link_dead] == ["lever:acme:gone"]
+
+    monkeypatch.setattr(boards, "listed", {"lever:acme:": {"lever:acme:open", "lever:acme:gone"}})
+    assert scrape._match_feeds(conn) == 0
+    assert not db.get(conn, jobs["lever:acme:gone"].id).link_dead
 
 
 def test_one_broken_employer_does_not_lose_the_others(monkeypatch, cfg):

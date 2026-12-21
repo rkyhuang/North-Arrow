@@ -95,3 +95,8 @@ def test_range_that_repeats_the_currency(text, expected):
 ])
 def test_less_common_pay_formats(text, expected):
     assert parse_salary(text)[:2] == expected
+
+
+def test_a_requisition_number_is_not_the_salary():
+    assert parse_salary("Requisition 48213. Compensation $90,000")[:2] == (90000, None)
+    assert parse_salary("Job ID: 102345 Salary: $60,000 per year")[:2] == (60000, None)
