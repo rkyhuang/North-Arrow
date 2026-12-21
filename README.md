@@ -55,12 +55,12 @@ Live: PIBC, CSLA, Indeed and LinkedIn (both via
 without a proxy at this search's volume), City of Vancouver, municipal Taleo
 boards (Burnaby/New Westminster/Richmond), North Shore (District + City of
 North Vancouver), Port Moody, Coquitlam, one firm-direct source (Concrete
-Cashmere Designs), and any employers you list under `company_boards` in the
+Cashmere Designs), Job Bank (jobbank.gc.ca), BCJobs.ca, and any employers you list under `company_boards` in the
 config, as long as they post through Greenhouse, Lever, Ashby or ADP Workforce
 Now (`source_company_boards.py`).
 
-Confirmed scrapable but not yet built: Job Bank (jobbank.gc.ca), Eluta.ca,
-BCJobs.ca — see open issues.
+Built but off by default: Eluta.ca, which shows a CAPTCHA after about ten
+requests (`source_eluta.py`).
 
 Investigated and rejected: CivicJobs.ca, Coroflot, IDIBC, We Work Remotely,
 Dezeen (editorial RSS), Surrey (PeopleSoft login wall), BCSLA's own job board
