@@ -33,3 +33,10 @@ def test_bad_item_is_skipped_without_aborting_the_rest_of_the_source(monkeypatch
     assert len(stats["previews"]) == 2
     titles = {job.title for _is_new, job in stats["previews"]}
     assert titles == {"Urban Designer", "Landscape Architect"}
+
+
+def test_salary_falls_back_to_the_description(cfg):
+    raw = {"source": "testsrc", "external_id": "1", "title": "Planner", "company": "Acme",
+           "location": "Vancouver, BC", "description": "Salary: $80,000 - $90,000"}
+    assert scrape.raw_to_job({**raw, "salary_raw": "CAD 5000 monthly"}, cfg).salary_min == 80000
+    assert scrape.raw_to_job({**raw, "salary_raw": "USD 90000 yearly"}, cfg).salary_min is None

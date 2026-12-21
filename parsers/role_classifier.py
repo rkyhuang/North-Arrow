@@ -62,7 +62,7 @@ ROLE_SIGNALS: dict[str, list[str]] = {
         "logistics coordinator", "logistics specialist", "logistics analyst",
         "warehouse operations", "warehouse project", "distribution planner",
         "supply chain analyst", "supply chain coordinator",
-        "supply chain planner", "supply chain project", "continuous improvement",
+        "supply chain planner", "supply chain project",
     ],
     # ── Service / CX design — designing the customer/experience journey
     # itself (tech, finance, etc.), distinct from ops_design (designing a

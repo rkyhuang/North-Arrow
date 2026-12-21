@@ -42,7 +42,7 @@ _ENRICH_FIELDS = (
     "autonomy_evidence", "fit_summary", "seniority", "required_years",
     "required_credentials", "qualification", "missing_requirements",
 )
-from parsers.salary_cad import parse_salary
+from parsers.salary_cad import names_foreign_currency, parse_salary
 from parsers.role_classifier import classify_role
 from parsers.employment_classifier import classify_employment_type
 from parsers.org_classifier import classify_org
@@ -87,7 +87,10 @@ def raw_to_job(raw: dict, cfg: dict) -> Job:
     description = raw.get("description", "")
     blob = f"{title}\n{description}"
 
-    salary_min, salary_max, salary_raw = parse_salary(raw.get("salary_raw") or blob)
+    stated = raw.get("salary_raw") or ""
+    salary_min, salary_max, salary_raw = parse_salary(stated)
+    if not (salary_min or salary_max) and not names_foreign_currency(stated):
+        salary_min, salary_max, salary_raw = parse_salary(blob)
     role_type = classify_role(title, description)
     employment_type = classify_employment_type(title, description)
     org_type, org_size = classify_org(company, description)

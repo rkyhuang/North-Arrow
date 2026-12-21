@@ -65,7 +65,7 @@ def test_verify_drops_closed_postings_and_fills_from_the_next(conn, cfg, monkeyp
     unknown = _add(conn, score=0.9)
     alive = _add(conn, score=0.85)
     results = {closed.url: True, unknown.url: None, alive.url: False}
-    monkeypatch.setattr(linkcheck, "check_url", results.__getitem__)
+    monkeypatch.setattr(linkcheck, "check_url", lambda url, blocked=None: results[url])
     primary, _near, _tracked = digest.select(conn, cfg, verify=True)
     assert _ids(primary) == [unknown.id, alive.id]
     assert db.get(conn, closed.id).link_dead is True
@@ -86,7 +86,7 @@ def test_postings_count_as_emailed_only_if_the_email_sent(conn, cfg, monkeypatch
     marked = []
     monkeypatch.setattr(digest.db, "connect", lambda: conn)
     monkeypatch.setattr(digest.db, "mark_emailed", lambda _conn, ids: marked.extend(ids))
-    monkeypatch.setattr(linkcheck, "check_url", lambda url: False)
+    monkeypatch.setattr(linkcheck, "check_url", lambda url, blocked=None: False)
     monkeypatch.setattr(digest, "send_email", lambda *a: sent)
     digest.run(cfg, write=False)
     assert marked == ([job.id] if sent else [])
@@ -98,3 +98,29 @@ def test_older_database_gains_the_emailed_column(conn):
     job = _add(conn)
     db.mark_emailed(conn, [job.id])
     assert db.get(conn, job.id).emailed_at is not None
+
+
+def test_same_job_advertised_again_much_later_is_suggested(conn, cfg):
+    old, again = _add(conn), _add(conn)
+    db.mark_emailed(conn, [old.id])
+    conn.execute("UPDATE jobs SET emailed_at = ? WHERE id = ?", (_days_ago(200).isoformat(), old.id))
+    db.set_duplicate(conn, old.id, again.id)
+    assert _ids(digest.select(conn, cfg)[0]) == [again.id]
+
+
+def test_second_digest_on_the_same_day_keeps_the_first_file(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(digest, "__file__", str(tmp_path / "digest.py"))
+    first = digest.write_file("first", cfg)
+    second = digest.write_file("second", cfg)
+    assert first.read_text() == "first" and second.read_text() == "second"
+
+
+def test_near_misses_are_checked_and_emailed_once(conn, cfg, monkeypatch):
+    cfg["delivery"]["show_near_misses"] = True
+    closed, live = _add(conn, score=0.4), _add(conn, score=0.3)
+    results = {closed.url: True, live.url: False}
+    monkeypatch.setattr(linkcheck, "check_url", lambda url, blocked=None: results[url])
+    assert _ids(digest.select(conn, cfg, verify=True)[1]) == [live.id]
+    db.mark_emailed(conn, [live.id])
+    assert digest.select(conn, cfg)[1] == []
+    assert _ids(digest.select(conn, cfg, include_emailed=True)[1]) == [live.id]

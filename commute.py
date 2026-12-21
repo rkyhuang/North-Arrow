@@ -23,6 +23,7 @@ from geopy.geocoders import Nominatim
 from geopy.exc import GeocoderServiceError, GeocoderTimedOut
 
 import transit_data
+from parsers.normalize import METRO_CITIES
 
 _CACHE_PATH = Path(__file__).with_name(".geocode_cache.json")
 _geolocator = Nominatim(user_agent="north-arrow (personal use, github.com/rrickyhuang/JobHunter)")
@@ -106,14 +107,18 @@ def _bucket_score(minutes: float, buckets: list[dict]) -> float:
     return float(buckets[-1]["score"])
 
 
+_REGION_RE = re.compile(r"\b(?:metro|greater) vancouver\b")
+
+
 def _city_score(location: str, c: dict) -> float:
     """Score for a posting that only names a city. Longest name first, so
-    "North Vancouver" isn't read as "Vancouver"."""
-    loc = (location or "").lower()
-    cities = c.get("city_scores") or {}
-    for city in sorted(cities, key=len, reverse=True):
-        if city.lower() in loc:
-            return float(cities[city])
+    "North Vancouver" isn't read as "Vancouver" even when only Vancouver is
+    listed in city_scores."""
+    loc = _REGION_RE.sub(" ", (location or "").lower())
+    cities = {k.lower(): v for k, v in (c.get("city_scores") or {}).items()}
+    for city in sorted({*cities, *METRO_CITIES}, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(city)}\b", loc):
+            return float(cities.get(city, c["unknown_location_score"]))
     return c["unknown_location_score"]
 
 

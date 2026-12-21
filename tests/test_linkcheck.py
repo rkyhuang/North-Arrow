@@ -103,7 +103,7 @@ def test_run_marks_dead_job_and_never_rechecks_it(conn, cfg, monkeypatch):
     db.upsert(conn, job)
     calls = {"n": 0}
 
-    def fake_check(url):
+    def fake_check(url, blocked=None):
         calls["n"] += 1
         return True
     monkeypatch.setattr(linkcheck, "check_url", fake_check)
@@ -124,7 +124,7 @@ def test_run_skips_jobs_checked_recently(conn, cfg, monkeypatch):
     db.set_link_dead(conn, job.id, False)  # "confirmed alive just now"
 
     calls = {"n": 0}
-    def fake_check(url):
+    def fake_check(url, blocked=None):
         calls["n"] += 1
         return True
     monkeypatch.setattr(linkcheck, "check_url", fake_check)
@@ -142,7 +142,7 @@ def test_run_rechecks_after_recheck_interval_elapses(conn, cfg, monkeypatch):
     conn.execute("UPDATE jobs SET link_checked_at = ? WHERE id = ?", (stale_check, job.id))
     conn.commit()
 
-    monkeypatch.setattr(linkcheck, "check_url", lambda url: True)
+    monkeypatch.setattr(linkcheck, "check_url", lambda url, blocked=None: True)
     stats = linkcheck.run(conn, cfg)
     assert stats["checked"] == 1
     assert stats["dead"] == 1
@@ -157,18 +157,58 @@ def test_run_skips_dismissed_and_duplicate_jobs(conn, cfg, monkeypatch):
     db.set_state(conn, dismissed.id, dismissed=True)
     db.set_duplicate(conn, dup.id, keeper.id)
 
-    monkeypatch.setattr(linkcheck, "check_url", lambda url: True)
+    monkeypatch.setattr(linkcheck, "check_url", lambda url, blocked=None: True)
     stats = linkcheck.run(conn, cfg)
     assert stats["checked"] == 1  # only `keeper`
 
 
-def test_run_leaves_inconclusive_jobs_uncheckedat(conn, cfg, monkeypatch):
+def test_run_inconclusive_keeps_verdict_but_counts_as_checked(conn, cfg, monkeypatch):
     job = make_job()
     db.upsert(conn, job)
 
-    monkeypatch.setattr(linkcheck, "check_url", lambda url: None)
+    monkeypatch.setattr(linkcheck, "check_url", lambda url, blocked=None: None)
     stats = linkcheck.run(conn, cfg)
     assert stats == {"checked": 1, "dead": 0, "inconclusive": 1}
     fetched = db.get(conn, job.id)
     assert fetched.link_dead is False
-    assert fetched.link_checked_at is None
+    assert fetched.link_checked_at is not None
+
+
+@pytest.mark.parametrize("html, closed", [
+    ("<p>This position has\n      been filled.</p>", True),
+    ("<p>No longer accepting&nbsp;applications</p>", True),
+    ("<p>Open until the\n  position has been filled.</p>", False),
+    ("<p>Accepted until the job posting has been closed.</p>", False),
+    ("<p>Interviews begin once a position has been filled.</p>", False),
+    ('<div style="display: none">This job is no longer available</div><p>Apply</p>', False),
+    ("<div hidden>This job has expired</div><p>Apply</p>", False),
+])
+def test_says_closed(html, closed):
+    assert linkcheck._says_closed(html) is closed
+
+
+def test_rate_limited_site_is_skipped_for_the_rest_of_the_run(conn, cfg, monkeypatch):
+    for n in range(3):
+        db.upsert(conn, make_job(url=f"https://www.linkedin.com/jobs/view/{n}"))
+    db.upsert(conn, make_job(url="https://example.com/job/1"))
+    asked = []
+
+    def fake_get(url, **kw):
+        asked.append(url)
+        return _FakeResp(429 if "linkedin" in url else 200, url=url)
+    monkeypatch.setattr(linkcheck.requests, "get", fake_get)
+    monkeypatch.setattr(linkcheck.time, "sleep", lambda seconds: None)
+    linkcheck.run(conn, cfg)
+    assert len([u for u in asked if "linkedin" in u]) == 2  # one try, one retry
+    assert "https://example.com/job/1" in asked
+
+
+def test_relisted_dead_job_is_checked_again(conn, cfg, monkeypatch):
+    job = make_job()
+    db.upsert(conn, job)
+    db.set_link_dead(conn, job.id, True)
+    monkeypatch.setattr(linkcheck, "check_url", lambda url, blocked=None: False)
+    assert linkcheck.run(conn, cfg)["checked"] == 0
+    db.upsert(conn, make_job(source=job.source, external_id=job.external_id))
+    linkcheck.run(conn, cfg)
+    assert db.get(conn, job.id).link_dead is False

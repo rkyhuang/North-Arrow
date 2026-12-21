@@ -31,3 +31,7 @@ def test_prompt_falls_back_without_profile_fields(cfg):
 
 def test_enrichment_accepts_logistics_role_type():
     assert enrichment._coerce({"role_type_guess": "logistics_ops"})["role_type_guess"] == "logistics_ops"
+
+
+def test_stock_phrase_does_not_make_a_logistics_role():
+    assert classify_role("Registered Nurse", "committed to continuous improvement") == "unknown"

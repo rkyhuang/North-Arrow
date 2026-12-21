@@ -86,3 +86,12 @@ def test_hybrid_bonus_is_capped(cfg):
     cfg["commute"].update(city_scores={"vancouver": 0.9, "surrey": 0.3}, hybrid_bonus=0.15)
     assert commute.estimate("Surrey, BC", "Hybrid", False, cfg).score == pytest.approx(0.45)
     assert commute.estimate("Vancouver, BC", "Hybrid", False, cfg).score == 1.0
+
+
+def test_city_scores_match_whole_city_names(cfg):
+    cfg["commute"]["city_scores"] = {"vancouver": 0.85, "burnaby": 0.7}
+    unknown = cfg["commute"]["unknown_location_score"]
+    score = lambda loc: commute.estimate(loc, "Vancouver", False, cfg).score
+    assert score("North Vancouver, BC") == unknown
+    assert score("Surrey, Metro Vancouver") == unknown
+    assert score("Burnaby, Metro Vancouver, BC") == 0.7

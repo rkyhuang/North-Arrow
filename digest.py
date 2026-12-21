@@ -31,7 +31,7 @@ import smtplib
 import ssl
 import sys
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -151,15 +151,24 @@ def _correct_score(job, cfg: dict) -> float:
     return total
 
 
+# A copy of an emailed posting counts as the same opening if it turned up within
+# this many days. Later than that, the job is being advertised again.
+_SAME_OPENING_DAYS = 60
+
+
 def _already_emailed(conn) -> set[str]:
     """Ids of postings already suggested by email, including the kept copy when
     the one that was emailed has since been marked its duplicate."""
+    jobs = {j.id: j for j in db.query(conn, include_dismissed=True, include_duplicates=True)}
     ids: set[str] = set()
-    for j in db.query(conn, include_dismissed=True, include_duplicates=True):
-        if j.emailed_at:
-            ids.add(j.id)
-            if j.duplicate_of:
-                ids.add(j.duplicate_of)
+    for j in jobs.values():
+        if not j.emailed_at:
+            continue
+        ids.add(j.id)
+        keeper = jobs.get(j.duplicate_of)
+        if keeper and (not keeper.first_seen_at
+                       or linkcheck.aware(keeper.first_seen_at) - j.emailed_at < timedelta(days=_SAME_OPENING_DAYS)):
+            ids.add(keeper.id)
     return ids
 
 
@@ -170,22 +179,24 @@ def _in_tracker(job, max_age_days: int) -> bool:
     return job.stage != "applied" or days is None or days <= max_age_days
 
 
-def _take_live(conn, jobs: list, cap: int) -> list:
+def _take_live(conn, jobs: list, cap: int, blocked: set[str]) -> list:
     """The first `cap` jobs whose posting isn't confirmed closed right now.
     Stops after 3 * cap checks so a bad week can't turn into a long crawl."""
     live = []
     for job in jobs[:cap * 3]:
         if len(live) == cap:
             break
-        if not linkcheck.check_job(conn, job):  # inconclusive stays in
+        linkcheck.check_job(conn, job, blocked)
+        if not job.link_dead:  # inconclusive keeps the last verdict
             live.append(job)
     return live
 
 
 def select(conn, cfg: dict, *, refine: bool = True,
-           verify: bool = False) -> tuple[list, list, list]:
+           verify: bool = False, include_emailed: bool = False) -> tuple[list, list, list]:
     """(primary, near, tracked). `verify` checks the shortlist against the live
-    sites, which makes one web request per posting."""
+    sites, which makes one web request per posting. `include_emailed` keeps
+    postings that already went out."""
     d = cfg["delivery"]
     thr = d["min_score_for_digest"]
     cap = d.get("max_jobs_in_digest", 25)
@@ -196,9 +207,9 @@ def select(conn, cfg: dict, *, refine: bool = True,
     tracked = [j for j in tracked if _in_tracker(j, d.get("tracker_max_age_days", 45))]
 
     stale_days = d.get("digest_stale_after_days", 14)
-    emailed = set() if d.get("repeat_listings", False) else _already_emailed(conn)
+    emailed = set() if include_emailed or d.get("repeat_listings", False) else _already_emailed(conn)
     open_jobs = [j for j in open_jobs
-                 if not j.link_dead
+                 if (not j.link_dead or (verify and linkcheck.relisted(j)))
                  and not html_render.is_stale(j, stale_days)
                  and j.id not in emailed]
 
@@ -221,11 +232,15 @@ def select(conn, cfg: dict, *, refine: bool = True,
             open_jobs.sort(key=lambda j: j.score, reverse=True)
 
     primary = [j for j in open_jobs if j.score >= thr]
-    if verify and cfg.get("link_check", {}).get("enabled", True):
-        primary = _take_live(conn, primary, cap)
+    verify = verify and cfg.get("link_check", {}).get("enabled", True)
+    blocked: set[str] = set()
+    if verify:
+        primary = _take_live(conn, primary, cap, blocked)
     primary = primary[:cap]
-    near = ([j for j in open_jobs if 0 < j.score < thr][:5]
-            if d.get("show_near_misses", False) and len(primary) < 5 else [])
+    near = []
+    if d.get("show_near_misses", False) and len(primary) < 5:
+        near = [j for j in open_jobs if 0 < j.score < thr]
+        near = _take_live(conn, near, 5, blocked) if verify else near[:5]
     if refine:
         # Real transit time (display only, doesn't affect ranking) for whatever
         # made the shortlist but wasn't already refined above as borderline.
@@ -238,6 +253,8 @@ def write_file(md: str, cfg: dict) -> Path:
     out_dir = Path(__file__).with_name(d.get("digest_dir", "digests"))
     out_dir.mkdir(exist_ok=True)
     path = out_dir / f"digest_{date.today().isoformat()}.md"
+    if path.exists():  # keep the earlier list; what it emailed isn't listed again
+        path = out_dir / f"digest_{datetime.now():%Y-%m-%d_%H%M%S}.md"
     path.write_text(md, encoding="utf-8")
     return path
 
@@ -287,7 +304,7 @@ def run(cfg: dict, *, write: bool = True, email: bool = True,
     elif email and d.get("send_email", False):
         html_body = html_render.digest_html(primary, near, tracked, cfg, row_of)
         if send_email(md, html_body, len(primary), cfg):
-            db.mark_emailed(conn, [j.id for j in primary])
+            db.mark_emailed(conn, [j.id for j in primary + near])
             db.clear_new_flags(conn)  # only clear once successfully delivered
     conn.close()
     return md
