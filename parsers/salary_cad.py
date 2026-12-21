@@ -16,6 +16,9 @@ _CUR = r"(?:(?:CAD|CDN|CA|C)\s*(?=[$\d]))?"
 _AFTER = r"(?:\s*(?:CAD|CDN))?"  # "$60,000 CAD - $90,000 CAD"
 _RANGE = re.compile(rf"(?<![\d,.]){_AMOUNT}{_AFTER}\s*(?:[-–—]|to)\s*{_CUR}{_AMOUNT}(?![\d,])", re.I)
 _SINGLE = re.compile(rf"(?<![\d,.]){_AMOUNT}(?![\d,])", re.I)
+# "$75-95K" and "$75-95,000": the first figure is in thousands too.
+_SHORT_RANGE = re.compile(
+    rf"(?<![\d,.])\$\s*(\d{{2,3}})\s*(?:[-–—]|to)\s*{_CUR}\$?\s*(\d{{2,3}},\d{{3}}|\d{{2,3}}(?=\s*K\b))\s*(K\b)?(?![\d,])", re.I)
 # Hourly: $35/hr, $35.50 per hour, $35-$45/hour, CAD 40 - 50 hourly
 _RATE = r"(?:\$|\bCAD)\s*(\d{1,3}(?:\.\d{1,2})?)"
 _PER_HOUR = r"\s*(?:(?:/|per|an)\s*h(?:ou)?r?\b|hour(?:ly)?\b)"
@@ -95,6 +98,11 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
             lo, hi = _annual(m.group(1), k), _annual(m.group(3), k)
             if lo or hi:
                 return lo, hi, m.group(0).strip()
+
+    for m in _SHORT_RANGE.finditer(text):
+        lo, hi = _annual(m.group(1), "K"), _annual(m.group(2), m.group(3))
+        if lo and hi and lo <= hi and _is_pay(text, m):
+            return lo, hi, m.group(0).strip()
 
     # Figures marked as money first, so a requisition number isn't taken as the pay.
     singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m)]
