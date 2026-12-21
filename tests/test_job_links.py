@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 import html_render
+import serve
 from conftest import make_job
 
 
@@ -13,7 +14,8 @@ from conftest import make_job
     ("", False),
 ])
 def test_only_web_addresses_become_links(url, linked):
-    card = html_render.job_card(make_job(url=url, title="Planner"))
-    assert "Planner" in card
-    assert ("<a href=" in card) is linked
-    assert "javascript:" not in card
+    job = make_job(url=url, title="Planner", stage="applied")
+    for html in (html_render.job_card(job), html_render._tracker_row(job, 1), serve._board_card(job, 7)):
+        assert "Planner" in html
+        assert ("<a href=" in html) is linked
+        assert "javascript:" not in html

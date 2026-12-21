@@ -604,13 +604,16 @@ def _tracker_row(job, row_no: int | None) -> str:
     when = (f' &nbsp;·&nbsp; since {job.stage_at.date().isoformat()}'
             if job.stage_at else "")
     rowtxt = f" &nbsp;·&nbsp; #{row_no}" if row_no is not None else ""
+    style = f"color:{BLUEPRINT};text-decoration:none;font-weight:600;font-size:14px;"
+    href = _safe_href(job.url)
+    title = (f'<a href="{_esc(href)}" target="_blank" rel="noopener" style="{style}">{_esc(job.title)}</a>'
+             if href else f'<span style="{style}">{_esc(job.title)}</span>')
     return (
         f'<div style="border:1px solid {GRID_FAINT};padding:8px 12px;'
         f'margin-bottom:8px;font-family:{FONT_SANS};">'
         f'<span style="background:{color};color:#fff;font-size:11px;padding:1px 8px;'
         f'white-space:nowrap;">{_esc(STAGE_LABEL[job.stage]).upper()}</span> '
-        f'<a href="{_esc(job.url)}" target="_blank" rel="noopener" style="color:{BLUEPRINT};text-decoration:none;font-weight:600;'
-        f'font-size:14px;">{_esc(job.title)}</a> '
+        f'{title} '
         f'<span style="color:{MUTED};font-size:13px;">— {_esc(job.company or "Unknown")}</span>'
         f'<span style="color:{MUTED_LIGHT};font-size:12px;">{when}{rowtxt}</span></div>'
     )
