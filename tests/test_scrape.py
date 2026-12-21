@@ -62,6 +62,22 @@ def test_salary_falls_back_to_the_description(cfg):
     assert scrape.raw_to_job({**raw, "salary_raw": "USD 90000 yearly"}, cfg).salary_min is None
 
 
+@pytest.mark.parametrize("key, calls, errors", [(None, 0, 1), ("test-key", 2, 0)])
+def test_a_missing_key_is_reported_once(monkeypatch, cfg, caplog, key, calls, errors):
+    raws = [{"source": "testsrc", "external_id": str(n), "title": "Planner", "company": f"Firm {n}",
+             "location": "Vancouver, BC", "description": ""} for n in range(2)]
+    connect, enriched = db.connect, []
+    monkeypatch.setattr(scrape, "SOURCES", {"testsrc": lambda cfg: raws})
+    monkeypatch.setattr(db, "connect", lambda *a, **kw: connect(":memory:"))
+    monkeypatch.setattr(scrape.config, "env", lambda name, default=None, **kw: key)
+    monkeypatch.setattr(scrape.enrichment, "enrich", lambda job, cfg: enriched.append(job) or {})
+    cfg["enrichment"]["enabled"] = True
+    cfg["link_check"] = {"enabled": False}
+    assert scrape.run(["testsrc"], cfg)["new"] == 2
+    assert len(enriched) == calls
+    assert caplog.text.count("ANTHROPIC_API_KEY") == errors
+
+
 @pytest.mark.parametrize("days_ago, expected", [
     (7, 192),            # a normal week keeps the configured window
     (20, 21 * 24),       # a gap is covered, plus a day

@@ -217,7 +217,18 @@ def _match_feeds(conn) -> int:
     return closed
 
 
+def _without_missing_key(cfg: dict) -> dict:
+    """cfg with enrichment switched off when its API key isn't set, so the run says so
+    once instead of failing on every job. Skipped jobs are enriched by a later run."""
+    if not cfg.get("enrichment", {}).get("enabled") or config.env("ANTHROPIC_API_KEY"):
+        return cfg
+    log.error("ANTHROPIC_API_KEY is not set in .env, so jobs will be scored without enrichment")
+    return {**cfg, "enrichment": {**cfg["enrichment"], "enabled": False}}
+
+
 def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
+    if not dry_run:
+        cfg = _without_missing_key(cfg)
     conn = db.connect()
     db.init_db(conn)
     stats = {"fetched": 0, "new": 0, "updated": 0, "enriched": 0, "duplicates": 0,
