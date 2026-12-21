@@ -187,7 +187,10 @@ def _draw_header(c, job, letterhead: dict, drafted: str) -> float:
     c.setFont("CenturySchoolbook", _TEXT_SIZE)
     c.drawString(x, y, drafted)
     y -= _LEADING
-    c.drawString(x, y, job.company or "the organization")
+    company = job.company or "the organization"
+    width = c.stringWidth(company, "CenturySchoolbook", _TEXT_SIZE)
+    c.setFont("CenturySchoolbook", _TEXT_SIZE * min(1, (_PAGE_W - 2 * _MARGIN) / width))
+    c.drawString(x, y, company)
 
     return y - 20
 
