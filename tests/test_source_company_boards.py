@@ -97,20 +97,21 @@ def test_greenhouse(monkeypatch, cfg):
 def test_lever_reads_pay_and_hybrid(monkeypatch, cfg):
     def respond(url, params):
         return [{"id": "a1", "text": "Analyst", "hostedUrl": "https://jobs.lever.co/acme/a1", "country": "CA",
-                 "workplaceType": "hybrid", "createdAt": 1790359545028, "descriptionPlain": "Improve things.",
-                 "categories": {"location": "North Vancouver, BC", "allLocations": ["North Vancouver, BC"]},
+                 "workplaceType": "hybrid", "createdAt": 1790359545028, "descriptionPlain": "Improve our seasonal collections.",
+                 "categories": {"commitment": "Full-time", "location": "North Vancouver, BC", "allLocations": ["North Vancouver, BC"]},
                  "lists": [{"text": "Compensation:", "content": "<li>CAD$82,000 - CAD$108,000</li>"}],
                  "additionalPlain": "Benefits."}]
     [raw] = _fetch(monkeypatch, cfg, {"name": "Acme", "system": "lever", "board": "acme"}, respond)
     job = raw_to_job(raw, cfg)
     assert job.location_normalized == "Hybrid"
+    assert job.employment_type == "full_time"  # not "seasonal"
     assert (job.salary_min, job.salary_max) == (82000, 108000)
-    assert "Improve things." in job.description and "Benefits." in job.description
+    assert "Improve our seasonal" in job.description and "Benefits." in job.description
 
 
 def test_ashby_uses_every_location_and_skips_unlisted(monkeypatch, cfg):
     def respond(url, params):
-        base = {"jobUrl": "https://jobs.ashbyhq.com/acme/x", "descriptionPlain": "Text", "workplaceType": "OnSite",
+        base = {"jobUrl": "https://jobs.ashbyhq.com/acme/x", "descriptionPlain": "Text", "workplaceType": "OnSite", "employmentType": "FullTime",
                 "publishedAt": "2026-12-01T10:00:00.000+00:00", "location": "New York",
                 "address": {"postalAddress": {"addressCountry": "USA"}},
                 "secondaryLocations": [{"location": "Head Office", "address": {
@@ -124,6 +125,7 @@ def test_ashby_uses_every_location_and_skips_unlisted(monkeypatch, cfg):
     [job] = _fetch(monkeypatch, cfg, {"name": "Acme", "system": "ashby", "board": "acme"}, respond)
     assert job["title"] == "Ops"
     assert job["location"] == "Head Office, Vancouver, British Columbia, Canada"
+    assert job["description"].startswith("Job type: Full Time\n")
     assert raw_to_job(job, cfg).salary_min is None  # US dollars aren't recorded as Canadian
 
 

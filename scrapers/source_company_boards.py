@@ -185,6 +185,7 @@ def _lever_read(fetcher: Fetcher, board: dict, job: dict) -> dict:
         "url": job.get("hostedUrl"), "title": job.get("text"),
         "places": places, "country": country, "workplace": job.get("workplaceType") or "",
         "description": "\n\n".join(s for s in sections if s.strip()),
+        "job_type": cats.get("commitment"),
         "posted_at": datetime.fromtimestamp(created / 1000, timezone.utc) if created else None,
         "salary_raw": _pay(pay.get("min"), pay.get("max"), pay.get("currency"), pay.get("interval")),
     }
@@ -212,6 +213,8 @@ def _ashby_read(fetcher: Fetcher, board: dict, job: dict) -> dict:
         "url": job.get("jobUrl"), "title": job.get("title"),
         "places": places, "workplace": job.get("workplaceType") or "",
         "description": job.get("descriptionPlain") or _text(job.get("descriptionHtml") or ""),
+        # "FullTime" -> "Full Time"
+        "job_type": re.sub(r"(?<=[a-z])(?=[A-Z])", " ", job.get("employmentType") or ""),
         "posted_at": _iso(job.get("publishedAt")),
         "salary_raw": _pay(pay.get("minValue"), pay.get("maxValue"),
                            pay.get("currencyCode"), pay.get("interval")),
@@ -267,6 +270,7 @@ def _adp_read(fetcher: Fetcher, board: dict, job: dict) -> dict | None:
     return {
         "url": f"{_ADP_JOB}?{params}", "title": title, "places": places, "workplace": workplace,
         "description": _text(detail["requisitionDescription"]),
+        "job_type": (job.get("workLevelCode") or {}).get("shortName"),
         "posted_at": _iso(job.get("postDate")),
         "salary_raw": _pay(low.get("amountValue"), high.get("amountValue"),
                            low.get("currencyCode") or high.get("currencyCode"),
@@ -319,6 +323,11 @@ def fetch(cfg: dict) -> list[dict]:
             if not location or not job["title"]:
                 continue
             kept += 1
+            description = job["description"]
+            if job.get("job_type"):
+                # Said up front, or a clothing company's "seasonal collections" can
+                # make a full-time job look like seasonal work.
+                description = f"Job type: {job['job_type']}\n\n{description}"
             out.append({
                 "source": SOURCE,
                 "external_id": f"{prefix}{item[id_key]}",
@@ -326,7 +335,7 @@ def fetch(cfg: dict) -> list[dict]:
                 "title": job["title"],
                 "company": name,
                 "location": location,
-                "description": job["description"],
+                "description": description,
                 "posted_at": job["posted_at"],
                 "salary_raw": job.get("salary_raw"),
             })
