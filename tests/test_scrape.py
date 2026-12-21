@@ -40,6 +40,21 @@ def test_bad_item_is_skipped_without_aborting_the_rest_of_the_source(monkeypatch
     assert titles == {"Urban Designer", "Landscape Architect"}
 
 
+def test_a_dedup_failure_does_not_lose_the_run(monkeypatch, cfg):
+    def fail(conn, cfg):
+        raise RuntimeError("bad dedup")
+
+    connect = db.connect
+    checked = []
+    monkeypatch.setattr(scrape, "SOURCES", {"testsrc": lambda cfg: []})
+    monkeypatch.setattr(db, "connect", lambda *a, **kw: connect(":memory:"))
+    monkeypatch.setattr(scrape.dedup, "run", fail)
+    monkeypatch.setattr(scrape.linkcheck, "run", lambda conn, cfg, batch_size: (
+        checked.append(1) or {"checked": 0, "dead": 0}))
+    assert scrape.run(["testsrc"], cfg)["duplicates"] == 0
+    assert checked == [1]
+
+
 def test_salary_falls_back_to_the_description(cfg):
     raw = {"source": "testsrc", "external_id": "1", "title": "Planner", "company": "Acme",
            "location": "Vancouver, BC", "description": "Salary: $80,000 - $90,000"}

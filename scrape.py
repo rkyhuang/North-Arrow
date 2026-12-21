@@ -252,8 +252,10 @@ def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
         if name == source_company_boards.SOURCE and not dry_run:
             log.info("company boards: %d posting(s) taken down", _match_feeds(conn))
     if not dry_run:
-        dedup_stats = dedup.run(conn, cfg)
-        stats["duplicates"] = dedup_stats["duplicates"]
+        try:
+            stats["duplicates"] = dedup.run(conn, cfg)["duplicates"]
+        except Exception as e:  # noqa: BLE001 - what was scraped is already saved
+            log.error("duplicate detection failed: %s", e)
         # Small batch per scrape, not the whole backlog — keeps a routine daily
         # run from turning into hundreds of extra HTTP requests. --check-links
         # runs a bigger batch on demand; see main().
