@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import re
 
-_NON_CAD = re.compile(r"\b(USD|US\$|GBP|EUR|AUD)\b|[£€]", re.I)
+_NON_CAD = re.compile(r"\b(?:USD|GBP|EUR|AUD|NZD|SGD|HKD|CHF|JPY|INR|MXN)\b|\b(?:US|AU|NZ|HK|S|A)\$|[£€]", re.I)
 
 _AMOUNT = r"\$?\s*(\d{2,3},\d{3}|\d{5,6}|\d{2,3}(?=\s*[Kk]\b))(?:\.\d{1,2})?\s*([Kk]\b)?"
 # "CAD$82,000 - CAD$108,000" repeats the currency before the second amount.
 _CUR = r"(?:(?:CAD|CDN|CA|C)\s*(?=[$\d]))?"
-_RANGE = re.compile(rf"(?<![\d,.]){_AMOUNT}\s*(?:[-–—]|to)\s*{_CUR}{_AMOUNT}(?![\d,])", re.I)
+_AFTER = r"(?:\s*(?:CAD|CDN))?"  # "$60,000 CAD - $90,000 CAD"
+_RANGE = re.compile(rf"(?<![\d,.]){_AMOUNT}{_AFTER}\s*(?:[-–—]|to)\s*{_CUR}{_AMOUNT}(?![\d,])", re.I)
 _SINGLE = re.compile(rf"(?<![\d,.]){_AMOUNT}(?![\d,])", re.I)
 # Hourly: $35/hr, $35.50 per hour, $35-$45/hour, CAD 40 - 50 hourly
 _RATE = r"(?:\$|\bCAD)\s*(\d{1,3}(?:\.\d{1,2})?)"
@@ -25,6 +26,8 @@ _HOURLY_SINGLE = re.compile(rf"{_RATE}{_PER_HOUR}", re.I)
 _PAY_CUE = re.compile(r"\bCAD\b|salary|\bpay\b|compensation|wage|per year|per annum|annual|yearly|/\s*y", re.I)
 _NOT_PAY = re.compile(r"\+?\s*(?:sq|square|sf\b|ft\b|m2|skus?\b|units|items|employees|people|staff|members|customers|students|pallets)", re.I)
 _CUE_WINDOW = 30
+
+_UP_TO = re.compile(r"\b(?:up to|maximum(?: of)?)\s*(?:CAD|CDN|CA|C)?\s*$", re.I)
 
 _HOURS_PER_YEAR = 2080
 _MIN_PLAUSIBLE = 25_000
@@ -50,6 +53,13 @@ def _is_pay(text: str, m: re.Match) -> bool:
     return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
 
 
+def _as_range(text: str, m: re.Match, value: int) -> tuple[int | None, int | None, str]:
+    """A lone figure is the least a job pays, unless it says "up to"."""
+    if _UP_TO.search(text[:m.start()]):
+        return None, value, m.group(0).strip()
+    return value, None, m.group(0).strip()
+
+
 def names_foreign_currency(text: str) -> bool:
     return bool(_NON_CAD.search(text or ""))
 
@@ -72,7 +82,7 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
     if m:
         val = _plausible(int(float(m.group(1)) * _HOURS_PER_YEAR))
         if val:
-            return val, None, m.group(0).strip()
+            return _as_range(text, m, val)
 
     for m in _RANGE.finditer(text):
         if _is_pay(text, m):
@@ -86,6 +96,6 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
         if _is_pay(text, m):
             val = _annual(m.group(1), m.group(2))
             if val:
-                return val, None, m.group(0).strip()
+                return _as_range(text, m, val)
 
     return None, None, None

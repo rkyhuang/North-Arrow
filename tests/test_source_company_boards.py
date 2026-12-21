@@ -5,7 +5,9 @@ import html
 import pytest
 import requests
 
+import db
 import linkcheck
+import scrape
 from scrape import raw_to_job
 from scrapers import source_company_boards as boards
 from scrapers.base import Fetcher
@@ -17,27 +19,61 @@ def _fetch(monkeypatch, cfg, board, respond):
     return boards.fetch({**cfg, "company_boards": [board]})
 
 
-@pytest.mark.parametrize("places, country, workplace, description, expected", [
-    (["Vancouver, British Columbia, Canada"], "", "", "", "Vancouver, British Columbia, Canada"),
-    (["North Vancouver, BC (Corporate)"], "CA", "hybrid", "", "North Vancouver, BC (Corporate) (Hybrid)"),
-    (["Vancouver"], "", "", "", "Vancouver"),
-    (["Toronto, Ontario, Canada", "Vancouver, BC"], "", "", "", "Vancouver, BC"),
-    (["Remote - Canada"], "", "", "", "Remote (Canada)"),
-    (["Toronto, ON"], "CA", "remote", "", "Remote (Canada)"),
-    (["Remote"], "", "", "You can be based anywhere in the US or Canada.", "Remote (Canada)"),
-    # Same city names elsewhere, and remote jobs that never mention Canada.
-    (["Vancouver, WA"], "", "", "", None),
-    (["Richmond, Virginia"], "", "", "", None),
-    (["Surrey, England"], "", "", "", None),
-    (["Vancouver"], "US", "", "", None),
-    (["Toronto, Ontario, Canada"], "", "", "", None),
-    (["San Francisco, New York or Remote"], "", "", "", None),
-    (["Remote"], "", "", "We opened a Canada office in 2024.", None),
-    ([""], "", "", "", None),
+@pytest.mark.parametrize("place, expected", [
+    ("Vancouver, British Columbia, Canada", True),
+    ("North Vancouver, BC (Corporate)", True),
+    ("Vancouver", True),
+    ("Vancouver, CA", True),
+    ("Burnaby, Canada", True),
+    ("Vancouver (VAN)", True),
+    ("Delta DC", True),
+    ("Richmond Hill, Ontario, Canada", False),
+    ("Richmond Hill", False),
+    ("Vancouver Island, BC", False),
+    ("Vancouver, WA", False),
+    ("US-WA-Vancouver", False),
+    ("Richmond, Virginia", False),
+    ("Richmond, TX", False),
+    ("Richmond, CA", False),
+    ("Delta, CO", False),
+    ("Surrey, GB", False),
+    ("Surrey, England", False),
+    ("Toronto, Ontario, Canada", False),
+    ("", False),
 ])
-def test_only_reachable_places_are_kept(places, country, workplace, description, expected):
-    assert boards._location(places, country=country, workplace=workplace,
-                            description=description) == expected
+def test_is_local(place, expected):
+    assert boards._is_local(place) is expected
+
+
+CANADA = "Remote (Canada)"
+
+
+@pytest.mark.parametrize("places, extra, expected", [
+    (["North Vancouver, BC (Corporate)"], {"workplace": "hybrid"}, "North Vancouver, BC (Corporate) (Hybrid)"),
+    (["Toronto, ON; Vancouver, BC"], {}, "Vancouver, BC"),
+    (["Burnaby or Remote (US only)"], {}, "Burnaby"),
+    (["Remote - Canada"], {}, CANADA),
+    (["Remote, US or Canada"], {}, CANADA),
+    (["Remote - British Columbia"], {}, CANADA),
+    (["Toronto, ON (Remote)"], {}, CANADA),
+    (["Toronto", "Montreal"], {"country": "CA", "workplace": "remote"}, CANADA),
+    (["Remote"], {"description": "You can be based anywhere in the US or Canada."}, CANADA),
+    # Remote jobs that rule Canada out or never offer it.
+    (["Remote"], {"description": "Our offices are located in Canada and Spain."}, None),
+    (["Remote"], {"description": "We work with retailers across the US and Canada."}, None),
+    (["Remote - US"], {"description": "Remote across the US and Canada."}, None),
+    (["Remote"], {"description": "We are not able to hire candidates based in Canada."}, None),
+    (["Austin"], {"country": "US", "workplace": "remote", "description": "Live in Canada"}, None),
+    (["San Francisco, New York or Remote"], {}, None),
+    (["Toronto, Ontario, Canada"], {}, None),
+])
+def test_location(places, extra, expected):
+    assert boards._location(places, **extra) == expected
+
+
+def test_text_keeps_a_sentence_on_one_line():
+    assert boards._text("<p>Based in <strong>Canada</strong></p><ul><li>One</li><li>Two<br>Three</li></ul>") \
+        == "Based in Canada\nOne\nTwo\nThree"
 
 
 def test_greenhouse(monkeypatch, cfg):
@@ -77,13 +113,18 @@ def test_ashby_uses_every_location_and_skips_unlisted(monkeypatch, cfg):
         base = {"jobUrl": "https://jobs.ashbyhq.com/acme/x", "descriptionPlain": "Text", "workplaceType": "OnSite",
                 "publishedAt": "2026-12-01T10:00:00.000+00:00", "location": "New York",
                 "address": {"postalAddress": {"addressCountry": "USA"}},
-                "secondaryLocations": [{"location": "Vancouver", "address": {
-                    "addressRegion": "British Columbia", "addressCountry": "Canada"}}]}
+                "secondaryLocations": [{"location": "Head Office", "address": {
+                    "addressLocality": "Vancouver", "addressRegion": "British Columbia",
+                    "addressCountry": "Canada"}}],
+                "compensation": {"scrapeableCompensationSalarySummary": "$81K - $87K", "summaryComponents": [
+                    {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD",
+                     "minValue": 81000, "maxValue": 87000}]}}
         return {"jobs": [{**base, "id": "1", "title": "Ops", "isListed": True},
                          {**base, "id": "2", "title": "Hidden", "isListed": False}]}
     [job] = _fetch(monkeypatch, cfg, {"name": "Acme", "system": "ashby", "board": "acme"}, respond)
     assert job["title"] == "Ops"
-    assert job["location"] == "Vancouver, British Columbia, Canada"
+    assert job["location"] == "Head Office, Vancouver, British Columbia, Canada"
+    assert raw_to_job(job, cfg).salary_min is None  # US dollars aren't recorded as Canadian
 
 
 def _adp_job(n, city="Vancouver", province="BC", title="Planner"):
@@ -114,18 +155,48 @@ def test_adp_reads_every_page_once(monkeypatch, cfg, first_row):
     assert raw_to_job(jobs[0], cfg).salary_max == 90000
 
 
-def test_adp_only_opens_reachable_jobs_and_survives_a_failed_one(monkeypatch, cfg):
+def test_adp_only_opens_reachable_jobs(monkeypatch, cfg):
     opened = []
+    unnamed = _adp_job(4, None)
+    unnamed["requisitionLocations"][0]["nameCode"] = {"shortName": "Vancouver, BC, CA"}
+    unclear = _adp_job(5, None)
+    unclear["requisitionLocations"][0]["nameCode"] = {"shortName": "Remote"}
 
     def respond(url, params):
         if "/job-requisitions/" in url:
             opened.append(url)
-            raise requests.ConnectionError("down")
+            return {"requisitionDescription": "<p>You can live anywhere in Canada.</p>"}
         return {"jobRequisitions": [_adp_job(1, "Edmonton", "AB"), _adp_job(2),
-                                    _adp_job(3, "Toronto", "ON", "Buyer (Remote)")]}
+                                    _adp_job(3, "Toronto", "ON", "Buyer (Remote)"), unnamed, unclear]}
     jobs = _fetch(monkeypatch, cfg, {"name": "Co-op", "system": "adp", "board": "cid"}, respond)
-    assert [j["location"] for j in jobs] == ["Vancouver, BC", "Remote (Canada)"]
-    assert len(opened) == 2
+    assert [j["location"] for j in jobs] == ["Vancouver, BC", CANADA, "Vancouver, BC, CA", CANADA]
+    assert len(opened) == 4
+
+
+def test_a_bad_adp_posting_is_skipped_but_still_counts_as_open(monkeypatch, cfg):
+    def respond(url, params):
+        if url.endswith("9_1"):
+            raise requests.ConnectionError("down")
+        if "/job-requisitions/" in url:
+            return {"requisitionDescription": "Text"}
+        return {"jobRequisitions": [_adp_job(1), _adp_job(2, title=None), _adp_job(3)]}
+    [job] = _fetch(monkeypatch, cfg, {"name": "Co-op", "system": "adp", "board": "cid"}, respond)
+    assert job["external_id"] == "adp:cid:19000101_000001:9_3"
+    assert boards.listed == {
+        "adp:cid:19000101_000001:": {f"adp:cid:19000101_000001:9_{n}" for n in (1, 2, 3)}}
+
+
+def test_taken_down_postings_are_closed(monkeypatch, cfg, tmp_path, job_factory):
+    conn = db.connect(tmp_path / "jobs.db")
+    db.init_db(conn)
+    jobs = {i: job_factory(source=src, external_id=i) for src, i in [
+        ("company_boards", "lever:acme:open"), ("company_boards", "lever:acme:gone"),
+        ("company_boards", "lever:down:1"), ("linkedin", "lever:acme:other")]}
+    for job in jobs.values():
+        db.upsert(conn, job)
+    monkeypatch.setattr(boards, "listed", {"lever:acme:": {"lever:acme:open"}})
+    assert scrape._close_unlisted(conn) == 1
+    assert [i for i, j in jobs.items() if db.get(conn, j.id).link_dead] == ["lever:acme:gone"]
 
 
 def test_one_broken_employer_does_not_lose_the_others(monkeypatch, cfg):
@@ -158,13 +229,21 @@ class _Response:
 @pytest.mark.parametrize("replies, calls", [
     ([_Response(200), _Response(200, {"ok": 1})], 2),  # Lever sometimes answers with HTML first
     ([_Response(429), _Response(200, {"ok": 1})], 2),
+    ([requests.exceptions.ChunkedEncodingError("cut off"), _Response(200, {"ok": 1})], 2),
     ([_Response(404)], 1),
 ])
 def test_get_json_retries_only_what_may_recover(monkeypatch, replies, calls):
     monkeypatch.setattr("scrapers.base.time.sleep", lambda s: None)
     fetcher, made = Fetcher(min_interval=0), []
-    monkeypatch.setattr(fetcher.session, "get", lambda *a, **k: made.append(1) or replies[len(made) - 1])
-    if replies[-1].status_code == 404:
+
+    def get(*args, **kwargs):
+        made.append(1)
+        reply = replies[len(made) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    monkeypatch.setattr(fetcher.session, "get", get)
+    if len(replies) == 1:
         with pytest.raises(requests.HTTPError):
             fetcher.get_json("https://x.test")
     else:

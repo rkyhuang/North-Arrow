@@ -85,3 +85,13 @@ def test_common_pay_formats(text, expected):
 ])
 def test_range_that_repeats_the_currency(text, expected):
     assert parse_salary(text)[:2] == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("$60,000 CAD - $90,000 CAD", (60000, 90000)),
+    ("up to CAD 90000 yearly", (None, 90000)),
+    ("SGD 90000 - 120000 yearly", (None, None)),
+    ("NZ$90,000", (None, None)),
+])
+def test_less_common_pay_formats(text, expected):
+    assert parse_salary(text)[:2] == expected

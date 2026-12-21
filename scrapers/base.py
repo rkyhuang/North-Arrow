@@ -90,10 +90,11 @@ class Fetcher:
                 if resp.status_code < 400:
                     return resp.json()
                 last_exc = requests.HTTPError(f"{resp.status_code} for {resp.url}")
+            except (requests.RequestException, ValueError) as e:
+                last_exc = e
+            else:
                 if resp.status_code < 500 and resp.status_code not in (403, 429):
                     raise last_exc
-            except (requests.ConnectionError, requests.Timeout, ValueError) as e:
-                last_exc = e
             log.warning("attempt %d failed for %s: %s", attempt, url, last_exc)
             time.sleep(2 ** attempt)
         raise last_exc or requests.HTTPError(f"failed to GET {url}")
