@@ -274,6 +274,13 @@ def _esc(s) -> str:
     return html.escape(str(s)) if s is not None else ""
 
 
+def _safe_href(url: str | None) -> str | None:
+    """The address if it's a normal web link, else None. Postings supply their own
+    addresses, and one starting "javascript:" would run code when clicked."""
+    url = (url or "").strip()
+    return url if url.lower().startswith(("http://", "https://")) else None
+
+
 def _commute(j) -> str:
     if j.is_remote:
         return "Remote"
@@ -425,13 +432,16 @@ def job_card(job, rank: int | None = None, *, full_desc: bool = False,
                 f'data-stale="{1 if stale else 0}" '
                 f'data-dead="{1 if job.link_dead else 0}" data-score="{job.score:.4f}"')
     id_attr = f' id="{_esc(dom_id)}"' if dom_id else ""
+    href = _safe_href(job.url)
+    if href:
+        title = (f'<a href="{_esc(href)}" target="_blank" rel="noopener" '
+                 f'style="color:{BLUEPRINT};text-decoration:none;">{title}</a>')
 
     return (
         f'<div{id_attr}{data} style="background:{PAPER_RAISED};border:1px solid {GRID};'
         f'padding:16px 18px;margin-bottom:14px;font-family:{FONT_SANS};">'
         f'<div style="font-size:16px;font-weight:700;color:{BLUEPRINT};line-height:1.35;">'
-        f'<a href="{_esc(job.url)}" target="_blank" rel="noopener" style="color:{BLUEPRINT};text-decoration:none;">{title}</a>'
-        f'{star}{new}{stage}</div>'
+        f'{title}{star}{new}{stage}</div>'
         f'<div style="color:{MUTED};font-size:13px;margin:2px 0 8px;">{_esc(job.company or "Unknown")}</div>'
         f'{id_row}'
         f'{dq}'
