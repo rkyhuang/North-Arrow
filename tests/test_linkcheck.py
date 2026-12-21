@@ -19,12 +19,14 @@ def conn():
 
 
 class _FakeResp:
-    def __init__(self, status_code):
+    def __init__(self, status_code, text="", url="https://example.com/job/1"):
         self.status_code = status_code
+        self.text = text
+        self.url = url
 
 
-def _fake_head(status_code):
-    return lambda *a, **kw: _FakeResp(status_code)
+def _fake_get(status_code, text="", url="https://example.com/job/1"):
+    return lambda *a, **kw: _FakeResp(status_code, text, url)
 
 
 def _boom(*a, **kw):
@@ -32,12 +34,12 @@ def _boom(*a, **kw):
 
 
 def test_check_url_404_is_dead(monkeypatch):
-    monkeypatch.setattr(linkcheck.requests, "head", _fake_head(404))
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(404))
     assert linkcheck.check_url("https://example.com/job/1") is True
 
 
 def test_check_url_200_is_alive(monkeypatch):
-    monkeypatch.setattr(linkcheck.requests, "head", _fake_head(200))
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(200))
     assert linkcheck.check_url("https://example.com/job/1") is False
 
 
@@ -45,12 +47,12 @@ def test_check_url_bot_blocked_is_inconclusive(monkeypatch):
     """403 (or any other 4xx we don't explicitly trust) must not be treated as
     dead — an anti-scraping block looks identical to a real 403 and would
     otherwise wrongly bury a live posting."""
-    monkeypatch.setattr(linkcheck.requests, "head", _fake_head(403))
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(403))
     assert linkcheck.check_url("https://example.com/job/1") is None
 
 
 def test_check_url_network_error_is_inconclusive(monkeypatch):
-    monkeypatch.setattr(linkcheck.requests, "head", _boom)
+    monkeypatch.setattr(linkcheck.requests, "get", _boom)
     assert linkcheck.check_url("https://example.com/job/1") is None
 
 
@@ -58,13 +60,35 @@ def test_check_url_empty_url_is_inconclusive():
     assert linkcheck.check_url("") is None
 
 
-def test_check_url_falls_back_to_get_on_405(monkeypatch):
-    calls = []
-    monkeypatch.setattr(linkcheck.requests, "head", _fake_head(405))
-    monkeypatch.setattr(linkcheck.requests, "get",
-                        lambda *a, **kw: calls.append(1) or _FakeResp(200))
+@pytest.mark.parametrize("text", [
+    "<p>No longer accepting applications</p>",
+    "<p>Sorry, this position has been filled.</p>",
+    "<h1>This job has expired</h1>",
+    "<p>The posting is no longer available.</p>",
+])
+def test_check_url_page_that_says_closed_is_dead(monkeypatch, text):
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(200, text))
+    assert linkcheck.check_url("https://example.com/job/1") is True
+
+
+@pytest.mark.parametrize("text", [
+    "<p>Applications are reviewed until the position is filled.</p>",
+    "<p>Open until the position has been filled.</p>",
+    "<p>This posting will remain open until filled. Closed on weekends.</p>",
+    "<script>var msg = 'No longer accepting applications';</script><p>Apply now</p>",
+])
+def test_check_url_open_posting_wording_is_alive(monkeypatch, text):
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(200, text))
     assert linkcheck.check_url("https://example.com/job/1") is False
-    assert calls == [1]
+
+
+def test_check_url_linkedin_redirects(monkeypatch):
+    expired = "https://ca.linkedin.com/jobs/planner-jobs?trk=expired_jd_redirect"
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(200, url=expired))
+    assert linkcheck.check_url("https://www.linkedin.com/jobs/view/1") is True
+    wall = "https://www.linkedin.com/authwall?trk=x"
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(200, url=wall))
+    assert linkcheck.check_url("https://www.linkedin.com/jobs/view/1") is None
 
 
 def test_run_marks_dead_job_and_never_rechecks_it(conn, cfg, monkeypatch):

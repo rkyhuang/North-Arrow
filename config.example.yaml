@@ -212,6 +212,14 @@ delivery:
   min_score_for_digest: 0.70
   max_jobs_in_digest: 8
   show_near_misses: false
+  # Each posting is emailed once. Set true to repeat the current top postings
+  # every week until they close.
+  repeat_listings: false
+  # The email leaves out postings their source hasn't listed for this many days.
+  digest_stale_after_days: 14
+  # "Applied" jobs drop off the email's pipeline tracker after this many days
+  # without movement. They stay on the cockpit's pipeline board.
+  tracker_max_age_days: 45
   # A posting not seen on its source for this many days is flagged "stale" in the
   # report and web cockpit (hidden by default, toggleable). Jobs you're tracking
   # (a pipeline stage or marked interested) are never stale.

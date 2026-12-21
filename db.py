@@ -21,7 +21,8 @@ DB_PATH = Path(__file__).with_name("jobs.db")
 # Fields that need JSON or ISO encoding rather than raw scalar storage.
 _JSON_FIELDS = {"skills_leverage", "score_breakdown",
                 "required_credentials", "missing_requirements"}
-_DATETIME_FIELDS = {"posted_at", "scraped_at", "first_seen_at", "stage_at", "link_checked_at"}
+_DATETIME_FIELDS = {"posted_at", "scraped_at", "first_seen_at", "stage_at", "link_checked_at",
+                    "emailed_at"}
 _BOOL_FIELDS = {
     "is_remote", "has_design_autonomy", "has_mixed_role", "has_variety",
     "is_admin_heavy", "is_drafting_only", "is_hierarchical", "has_values_alignment",
@@ -84,7 +85,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     duplicate_of        TEXT,
     company_research    TEXT,
     link_dead           INTEGER,
-    link_checked_at     TEXT
+    link_checked_at     TEXT,
+    emailed_at          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(score DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_new ON jobs(is_new);
@@ -157,6 +159,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "has_values_alignment": "INTEGER",
         "link_dead": "INTEGER",
         "link_checked_at": "TEXT",
+        "emailed_at": "TEXT",
     }
     stage_is_new = "stage" not in existing
     first_seen_is_new = "first_seen_at" not in existing
@@ -235,7 +238,7 @@ def upsert(conn: sqlite3.Connection, job: Job) -> bool:
     # can change on re-scrape without that verdict needing to be recomputed.
     protected = {"id", "seen", "saved", "dismissed", "is_new", "stage", "stage_at",
                  "notes", "duplicate_of", "commute_min_precise", "company_research",
-                 "first_seen_at", "link_dead", "link_checked_at"}
+                 "first_seen_at", "link_dead", "link_checked_at", "emailed_at"}
     updates = {k: v for k, v in data.items() if k not in protected}
     set_clause = ", ".join(f"{k} = :{k}" for k in updates)
     updates["id"] = job.id
@@ -347,6 +350,17 @@ def set_link_dead(conn: sqlite3.Connection, job_id: str, dead: bool) -> None:
     conn.execute(
         "UPDATE jobs SET link_dead = ?, link_checked_at = ? WHERE id = ?",
         (int(bool(dead)), datetime.now(timezone.utc).isoformat(), job_id),
+    )
+    conn.commit()
+
+
+def mark_emailed(conn: sqlite3.Connection, job_ids: list[str]) -> None:
+    """Record that these postings went out in a digest email, keeping the first
+    date if one was already set. See models.Job.emailed_at."""
+    when = datetime.now(timezone.utc).isoformat()
+    conn.executemany(
+        "UPDATE jobs SET emailed_at = ? WHERE id = ? AND emailed_at IS NULL",
+        [(when, job_id) for job_id in job_ids],
     )
     conn.commit()
 

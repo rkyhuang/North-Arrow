@@ -124,6 +124,10 @@ class Job:
     link_dead: bool = False
     link_checked_at: datetime | None = None
 
+    # When this posting was first included in a digest email that actually sent.
+    # The digest suggests each posting once, so this is what stops repeats.
+    emailed_at: datetime | None = None
+
     # ── Cross-source dedup ───────────────────────────────────────────────────
     # Set by dedup.py when this job is judged a re-post of another job (e.g. the
     # same posting scraped via an aggregator AND its originating org's own
