@@ -64,3 +64,21 @@ def test_search_window_covers_the_time_since_the_last_run(cfg, days_ago, expecte
     hours = scrape._lookback_cfg(conn, "indeed", cfg)["jobspy"]["hours_old"]
     assert abs(hours - expected) <= 1
     assert cfg["jobspy"]["hours_old"] == 192
+
+
+def test_backup_still_happens_when_the_digest_fails(monkeypatch, cfg):
+    import digest
+
+    def fail(cfg):
+        raise RuntimeError("bad digest")
+
+    backups = []
+    monkeypatch.setattr("sys.argv", ["scrape.py", "--all", "--digest"])
+    monkeypatch.setattr(scrape.config, "load_config", lambda: cfg)
+    monkeypatch.setattr(scrape, "run", lambda sources, cfg: dict.fromkeys(
+        ("fetched", "new", "updated", "enriched", "duplicates", "links_checked", "links_dead"), 0))
+    monkeypatch.setattr(digest, "run", fail)
+    monkeypatch.setattr(db, "backup_db", lambda: backups.append(1))
+    with pytest.raises(RuntimeError):
+        scrape.main()
+    assert backups == [1]

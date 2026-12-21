@@ -464,15 +464,15 @@ def main() -> None:
              "enriched=%(enriched)d duplicates=%(duplicates)d "
              "links_checked=%(links_checked)d links_dead=%(links_dead)d", stats)
 
-    if args.digest:
-        import digest
-        digest.run(cfg)
-
-    _refresh_html_report(cfg)
-
-    dest = db.backup_db()
-    if dest:
-        log.info("backed up DB to %s", dest)
+    try:
+        if args.digest:
+            import digest
+            digest.run(cfg)
+        _refresh_html_report(cfg)
+    finally:
+        dest = db.backup_db()
+        if dest:
+            log.info("backed up DB to %s", dest)
 
 
 if __name__ == "__main__":
