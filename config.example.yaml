@@ -189,6 +189,9 @@ dedup:
 jobspy:
   results_wanted: 30
   hours_old: 192   # 8 days — overlaps a weekly run
+  # After a gap (computer off, or a site failed), each source looks back to when
+  # it last returned postings instead, up to this many days.
+  max_lookback_days: 45
   # Keywords are batched into multiple OR-queries of this size so every
   # keyword in search_queries.keywords actually gets searched, not just the
   # first N. More batches = more requests per run.
@@ -263,12 +266,12 @@ cover_letter:
 # a source letterpdf.py should have to parse). Whole section optional; a
 # missing field just leaves that part of the header blank.
 letterhead:
-  name: "Ricky Huang"
-  pronouns: "(he/him)"
-  phone: "647-856-3756"
-  email: "rkyhuang03@gmail.com"
-  location: "Vancouver, BC"
-  website: "linktr.ee/rkyhuang"
+  name: "Your Name"
+  pronouns: ""
+  phone: "555-555-0100"
+  email: "you@example.com"
+  location: "Your City, Province"
+  website: "example.com"
 
 # ── Sources to run ───────────────────────────────────────────────────────────
 sources:

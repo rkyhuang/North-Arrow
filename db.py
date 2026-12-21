@@ -285,6 +285,16 @@ def query(
     return [_decode(r) for r in conn.execute(sql, params).fetchall()]
 
 
+def last_scraped_at(conn: sqlite3.Connection, source: str) -> datetime | None:
+    """When this source last returned any posting, or None if it never has."""
+    row = conn.execute(
+        "SELECT MAX(scraped_at) AS last FROM jobs WHERE source = ?", (source,)).fetchone()
+    if not row["last"]:
+        return None
+    last = date_parser.isoparse(row["last"])
+    return last if last.tzinfo else last.replace(tzinfo=timezone.utc)
+
+
 def set_state(conn: sqlite3.Connection, job_id: str, **flags) -> None:
     """Update workflow flags, e.g. set_state(conn, id, seen=True, saved=True)."""
     allowed = {"seen", "saved", "dismissed", "is_new", "enriched"}

@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
 import scrape
 import db
+from conftest import make_job
 
 
 def test_bad_item_is_skipped_without_aborting_the_rest_of_the_source(monkeypatch, cfg):
@@ -40,3 +45,22 @@ def test_salary_falls_back_to_the_description(cfg):
            "location": "Vancouver, BC", "description": "Salary: $80,000 - $90,000"}
     assert scrape.raw_to_job({**raw, "salary_raw": "CAD 5000 monthly"}, cfg).salary_min == 80000
     assert scrape.raw_to_job({**raw, "salary_raw": "USD 90000 yearly"}, cfg).salary_min is None
+
+
+@pytest.mark.parametrize("days_ago, expected", [
+    (7, 192),            # a normal week keeps the configured window
+    (20, 21 * 24),       # a gap is covered, plus a day
+    (200, 45 * 24),      # but not without limit
+    (None, 192),         # first ever run
+])
+def test_search_window_covers_the_time_since_the_last_run(cfg, days_ago, expected):
+    conn = db.connect(":memory:")
+    db.init_db(conn)
+    cfg["jobspy"] = {"hours_old": 192}
+    if days_ago is not None:
+        when = datetime.now(timezone.utc) - timedelta(days=days_ago)
+        db.upsert(conn, make_job(source="indeed", scraped_at=when))
+    db.upsert(conn, make_job(source="pibc"))  # other sources don't count
+    hours = scrape._lookback_cfg(conn, "indeed", cfg)["jobspy"]["hours_old"]
+    assert abs(hours - expected) <= 1
+    assert cfg["jobspy"]["hours_old"] == 192
