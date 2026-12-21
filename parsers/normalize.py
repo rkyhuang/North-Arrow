@@ -37,7 +37,7 @@ _ELSEWHERE_RE = re.compile(
 # "Hybrid" as a way of working, not "hybrid vehicles" or "not a hybrid role".
 _HYBRID_WORK_RE = re.compile(
     r"(?<!not )(?<!not a )(?<!non-)(?<!no )(?<!isn't )(?<!isn't a )\bhybrid\b"
-    r"(?![\s-]+(?:and electric|electric|or electric|vehicle|car|truck|bus|fleet|engine|cloud|app))"
+    r"(?![\s-]+(?:and electric|electric|or electric|vehicles?|cars?|trucks?|bus(?:es)?|fleets?|engines?|clouds?|apps?)\b)"
 )
 
 

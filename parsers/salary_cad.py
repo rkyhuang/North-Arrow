@@ -53,6 +53,10 @@ def _is_pay(text: str, m: re.Match) -> bool:
     return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
 
 
+def _is_money(text: str, m: re.Match) -> bool:
+    return "$" in m.group(0) or bool(re.search(r"\bCAD\s*$", text[:m.start()], re.I))
+
+
 def _as_range(text: str, m: re.Match, value: int) -> tuple[int | None, int | None, str]:
     """A lone figure is the least a job pays, unless it says "up to"."""
     if _UP_TO.search(text[:m.start()]):
@@ -92,10 +96,11 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
             if lo or hi:
                 return lo, hi, m.group(0).strip()
 
-    for m in _SINGLE.finditer(text):
-        if _is_pay(text, m):
-            val = _annual(m.group(1), m.group(2))
-            if val:
-                return _as_range(text, m, val)
+    # Figures marked as money first, so a requisition number isn't taken as the pay.
+    singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m)]
+    for m in sorted(singles, key=lambda m: not _is_money(text, m)):
+        val = _annual(m.group(1), m.group(2))
+        if val:
+            return _as_range(text, m, val)
 
     return None, None, None

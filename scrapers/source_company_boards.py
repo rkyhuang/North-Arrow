@@ -325,8 +325,8 @@ def fetch(cfg: dict) -> list[dict]:
             kept += 1
             description = job["description"]
             if job.get("job_type"):
-                # Said up front, or a clothing company's "seasonal collections" can
-                # make a full-time job look like seasonal work.
+                # The AI assessment only sees the description, and could otherwise
+                # read a clothing company's "seasonal collections" as seasonal work.
                 description = f"Job type: {job['job_type']}\n\n{description}"
             out.append({
                 "source": SOURCE,
@@ -338,6 +338,7 @@ def fetch(cfg: dict) -> list[dict]:
                 "description": description,
                 "posted_at": job["posted_at"],
                 "salary_raw": job.get("salary_raw"),
+                "job_type": job.get("job_type"),
             })
         log.info("%s (%s): %d postings, %d in reach", name, board["system"], len(jobs), kept)
     return out

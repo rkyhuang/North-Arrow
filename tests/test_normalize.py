@@ -75,3 +75,11 @@ def test_hybrid_with_unrecognised_location_is_kept(location):
 ])
 def test_hybrid_word_without_hybrid_work(description):
     assert normalize_location("Vancouver, BC", description)[0] == "Vancouver"
+
+
+@pytest.mark.parametrize("description", [
+    "Hybrid - approximately 3 days in office", "Work model: Hybrid\nApplications close Friday",
+    "Hybrid business hours",
+])
+def test_hybrid_followed_by_a_word_that_only_starts_like_a_vehicle(description):
+    assert normalize_location("Vancouver, BC", description)[0] == "Hybrid"

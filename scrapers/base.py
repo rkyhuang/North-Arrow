@@ -3,7 +3,8 @@ and crude bot-wall detection.
 
 Each source module exposes ``fetch(cfg) -> list[dict]`` returning raw posting
 dicts with at least: source, external_id, url, title, company, location,
-description. Optional: posted_at (datetime), salary_raw.
+description. Optional: posted_at (datetime), salary_raw, job_type (the source's
+own label, e.g. "Full-time").
 """
 from __future__ import annotations
 

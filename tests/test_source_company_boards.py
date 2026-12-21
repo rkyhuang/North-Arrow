@@ -157,6 +157,18 @@ def test_adp_reads_every_page_once(monkeypatch, cfg, first_row):
     assert raw_to_job(jobs[0], cfg).salary_max == 90000
 
 
+@pytest.mark.parametrize("label, description, expected", [
+    ("Full Time", "Provide relief coverage as needed for seasonal launches.", "full_time"),
+    ("Temporary Full-Time", "", "temporary"),
+    ("Part-time", "Benefits for full-time staff.", "part_time"),
+    ("Corporate", "This is a casual role.", "casual"),
+    (None, "This is a full-time role.", "full_time"),
+])
+def test_stated_job_type_beats_the_description(cfg, label, description, expected):
+    raw = {"source": "x", "external_id": "1", "title": "Planner", "description": description, "job_type": label}
+    assert raw_to_job(raw, cfg).employment_type == expected
+
+
 def test_adp_only_opens_reachable_jobs(monkeypatch, cfg):
     opened = []
     unnamed = _adp_job(4, None)
@@ -188,7 +200,7 @@ def test_a_bad_adp_posting_is_skipped_but_still_counts_as_open(monkeypatch, cfg)
         "adp:cid:19000101_000001:": {f"adp:cid:19000101_000001:9_{n}" for n in (1, 2, 3)}}
 
 
-def test_taken_down_postings_are_closed(monkeypatch, cfg, tmp_path, job_factory):
+def test_stored_postings_follow_the_feed(monkeypatch, cfg, tmp_path, job_factory):
     conn = db.connect(tmp_path / "jobs.db")
     db.init_db(conn)
     jobs = {i: job_factory(source=src, external_id=i) for src, i in [
@@ -197,8 +209,12 @@ def test_taken_down_postings_are_closed(monkeypatch, cfg, tmp_path, job_factory)
     for job in jobs.values():
         db.upsert(conn, job)
     monkeypatch.setattr(boards, "listed", {"lever:acme:": {"lever:acme:open"}})
-    assert scrape._close_unlisted(conn) == 1
+    assert scrape._match_feeds(conn) == 1
     assert [i for i, j in jobs.items() if db.get(conn, j.id).link_dead] == ["lever:acme:gone"]
+
+    monkeypatch.setattr(boards, "listed", {"lever:acme:": {"lever:acme:open", "lever:acme:gone"}})
+    assert scrape._match_feeds(conn) == 0
+    assert not db.get(conn, jobs["lever:acme:gone"].id).link_dead
 
 
 def test_one_broken_employer_does_not_lose_the_others(monkeypatch, cfg):
