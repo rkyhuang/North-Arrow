@@ -750,7 +750,7 @@ document.addEventListener('htmx:afterSettle', applyFilters);
 
 def report_html(jobs: list, cfg: dict) -> str:
     stale_days = cfg.get("delivery", {}).get("stale_after_days", STALE_AFTER_DAYS)
-    live = [j for j in jobs if not j.disqualifier and not j.duplicate_of]
+    live = [j for j in jobs if not j.disqualifier and not j.duplicate_of and not j.link_dead]
     disqualified = len([j for j in jobs if j.disqualifier])
     dup = len([j for j in jobs if j.duplicate_of])
     stale = len([j for j in jobs if is_stale(j, stale_days)])
