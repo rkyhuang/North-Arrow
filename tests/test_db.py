@@ -140,3 +140,17 @@ def test_unreadable_date_is_logged(conn, caplog):
     conn.execute("UPDATE jobs SET posted_at = 'soon' WHERE id = ?", (job.id,))
     assert db.get(conn, job.id).posted_at is None
     assert job.id in caplog.text and "posted_at" in caplog.text
+
+
+def test_backup_gives_up_on_a_locked_database(tmp_path):
+    path = tmp_path / "jobs.db"
+    writer = db.connect(path)
+    db.init_db(writer)
+    good = db.backup_db(path)
+    assert good.exists()
+
+    writer.execute("BEGIN EXCLUSIVE")
+    with pytest.raises(TimeoutError):
+        db.backup_db(path, timeout=0.1)
+    writer.close()
+    assert list(good.parent.iterdir()) == [good]

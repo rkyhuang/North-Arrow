@@ -288,26 +288,28 @@ def send_email(md: str, html_body: str, n: int, cfg: dict) -> bool:
 def run(cfg: dict, *, write: bool = True, email: bool = True,
         to_stdout: bool = False) -> str:
     conn = db.connect()
-    db.init_db(conn)
-    primary, near, tracked = select(conn, cfg, verify=not to_stdout)
-    row_of = row_numbers(conn)
-    md = build_markdown(primary, near, tracked, cfg, row_of)
-    d = cfg["delivery"]
-    if to_stdout:
-        print(md)
+    try:
+        db.init_db(conn)
+        primary, near, tracked = select(conn, cfg, verify=not to_stdout)
+        row_of = row_numbers(conn)
+        md = build_markdown(primary, near, tracked, cfg, row_of)
+        d = cfg["delivery"]
+        if to_stdout:
+            print(md)
+            return md
+        if write and d.get("write_markdown", True):
+            path = write_file(md, cfg)
+            log.info("wrote %s", path)
+        if email and d.get("send_email", False) and not primary:
+            log.info("no new postings cleared the bar — skipping email")
+        elif email and d.get("send_email", False):
+            html_body = html_render.digest_html(primary, near, tracked, cfg, row_of)
+            if send_email(md, html_body, len(primary), cfg):
+                db.mark_emailed(conn, [j.id for j in primary + near])
+                db.clear_new_flags(conn)  # only clear once successfully delivered
         return md
-    if write and d.get("write_markdown", True):
-        path = write_file(md, cfg)
-        log.info("wrote %s", path)
-    if email and d.get("send_email", False) and not primary:
-        log.info("no new postings cleared the bar — skipping email")
-    elif email and d.get("send_email", False):
-        html_body = html_render.digest_html(primary, near, tracked, cfg, row_of)
-        if send_email(md, html_body, len(primary), cfg):
-            db.mark_emailed(conn, [j.id for j in primary + near])
-            db.clear_new_flags(conn)  # only clear once successfully delivered
-    conn.close()
-    return md
+    finally:
+        conn.close()  # an open failed write would keep the database locked
 
 
 def main() -> None:

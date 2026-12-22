@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import time
 from datetime import datetime, timezone
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
@@ -104,11 +105,14 @@ def connect(db_path: Path | str = DB_PATH) -> sqlite3.Connection:
     return conn
 
 
-def backup_db(db_path: Path | str = DB_PATH, *, keep: int = 14) -> Path | None:
+def backup_db(db_path: Path | str = DB_PATH, *, keep: int = 14,
+              timeout: float = 60) -> Path | None:
     """Snapshot the DB to `db_backups/jobs-YYYYMMDD-HHMMSS.db`, keeping the newest
     `keep` snapshots. Uses SQLite's online-backup API, so it's safe to run
     against a live/in-use database. Returns the snapshot path, or None if the
-    source DB doesn't exist yet. Snapshots match `*.db` so they're gitignored.
+    source DB doesn't exist yet. Raises TimeoutError if the database stays locked
+    for `timeout` seconds, because SQLite would otherwise retry forever. Snapshots
+    match `*.db` so they're gitignored.
 
     This is the durability net for application-tracking data (stages, notes,
     interested/dismissed flags) that can't be re-scraped — call it after any
@@ -120,16 +124,26 @@ def backup_db(db_path: Path | str = DB_PATH, *, keep: int = 14) -> Path | None:
     backup_dir.mkdir(exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = backup_dir / f"{db_path.stem}-{stamp}.db"
+    # Renamed once complete, so a failed copy never counts as a snapshot.
+    partial = backup_dir / f"partial-{db_path.stem}.db"
+
+    deadline = time.monotonic() + timeout
+
+    def give_up(status, _remaining, _total):
+        if status != sqlite3.SQLITE_DONE and time.monotonic() > deadline:
+            raise TimeoutError(f"{db_path} stayed locked, so it was not backed up")
 
     src = sqlite3.connect(str(db_path))
     try:
-        dst = sqlite3.connect(str(dest))
+        dst = sqlite3.connect(str(partial))
         try:
-            src.backup(dst)
+            src.backup(dst, progress=give_up)
         finally:
             dst.close()
+        partial.replace(dest)
     finally:
         src.close()
+        partial.unlink(missing_ok=True)
 
     # Rotate: keep only the newest `keep` snapshots (sorted by name == by time).
     snapshots = sorted(backup_dir.glob(f"{db_path.stem}-*.db"))
