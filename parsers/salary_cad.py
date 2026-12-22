@@ -29,6 +29,11 @@ _HOURLY_SINGLE = re.compile(rf"{_RATE}{_PER_HOUR}", re.I)
 _PAY_CUE = re.compile(r"\bCAD\b|salary|\bpay\b|compensation|wage|per year|per annum|annual|yearly|/\s*y", re.I)
 _NOT_PAY = re.compile(r"\+?\s*(?:sq|square|sf\b|ft\b|m2|skus?\b|units|items|employees|people|staff|members|customers|students|pallets)", re.I)
 _CUE_WINDOW = 30
+# "budgets of $25-40K", "$50-100K projects", "$35-45,000 residents"
+_BUDGET_BEFORE = re.compile(
+    r"\b(?:budgets?|grants?|projects?|funding|contracts?|donations?)\b(?:\s+(?:of|from|between|worth|valued at|ranging from|in the range of))?[\s:]*$", re.I)
+_BUDGET_AFTER = re.compile(
+    r"\+?\s*(?:in\s+)?(?:(?:annual|project|capital)\s+)?(?:budgets?|grants?|projects?|funding|contracts?|donations?|residents|visitors)\b", re.I)
 
 _UP_TO = re.compile(r"\b(?:up to|maximum(?: of)?)\s*(?:CAD|CDN|CA|C)?\s*$", re.I)
 
@@ -50,6 +55,10 @@ def _annual(number: str, k: str | None) -> int | None:
 
 def _near_pay_cue(text: str, m: re.Match) -> bool:
     return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
+
+
+def _is_budget(text: str, m: re.Match) -> bool:
+    return bool(_BUDGET_BEFORE.search(text[:m.start()]) or _BUDGET_AFTER.match(text, m.end()))
 
 
 def _is_pay(text: str, m: re.Match) -> bool:
@@ -106,10 +115,10 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
     singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m)]
     for m in _SHORT_RANGE.finditer(text):
         lo, hi = _annual(m.group(1), "K"), _annual(m.group(2), m.group(3))
-        # A full figure stated as pay elsewhere wins, so "$50-100K projects" can't replace it.
-        stated = any(_is_money(text, s) and _near_pay_cue(text, s) and _annual(s.group(1), s.group(2))
-                     for s in singles if s.end() <= m.start() or s.start() >= m.end())
-        if lo and hi and lo <= hi and _is_pay(text, m) and not stated:
+        # Any other pay figure wins, so a project budget can't replace the salary.
+        other = any(_annual(s.group(1), s.group(2))
+                    for s in singles if s.end() <= m.start() or s.start() >= m.end())
+        if lo and hi and lo <= hi and _is_pay(text, m) and not other and not _is_budget(text, m):
             return lo, hi, m.group(0).strip()
 
     # Figures marked as money first, so a requisition number isn't taken as the pay.

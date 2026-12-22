@@ -111,6 +111,13 @@ def test_a_requisition_number_is_not_the_salary():
     ("$75-95,000 sq ft", (None, None)),
     ("Salary: $85,000 per year. Manage projects of $50-100K.", (85_000, None)),
     ("Manage projects of $50-100K. Salary: $85,000 per year.", (85_000, None)),
+    ("Starting at $85,000. You will manage budgets of $50-100K.", (85_000, None)),
+    ("Salary 85,000 per year. Manage $50-100K projects.", (85_000, None)),
+    ("Project Manager\nManage project budgets of $25-40K for events.", (None, None)),
+    ("Oversee grants of $25-40K.", (None, None)),
+    ("A town of $35-45,000 residents", (None, None)),
+    ("Project Manager $75-95K", (75_000, 95_000)),
+    ("The starting salary for this position is $60–80k and covers junior levels", (60_000, 80_000)),
 ])
 def test_ranges_that_shorten_one_figure(text, expected):
     assert parse_salary(text)[:2] == expected
