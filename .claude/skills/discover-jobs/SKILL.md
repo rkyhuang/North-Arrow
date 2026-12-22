@@ -16,8 +16,12 @@ DB without you approving it first.
 Read the search/profile context so you can judge relevance later:
 
 ```
-python -c "import config, json; c = config.load_config(); print(json.dumps({'keywords': c['search_queries']['keywords'], 'location': c['search_queries']['location'], 'exclude_keywords': c['search_queries'].get('exclude_keywords', []), 'profile': c.get('profile', {}), 'discovery': c.get('discovery', {})}))"
+python -c "import config, json; c = config.load_config(); print(json.dumps({'keywords': c['search_queries']['keywords'], 'location': c['search_queries']['location'], 'exclude_keywords': c['search_queries'].get('exclude_keywords', []), 'profile': c.get('profile', {}), 'discovery': c.get('discovery', {}), 'company_boards': c.get('company_boards', [])}))"
 ```
+
+`profile.target_fields` (when set) is the current list of fields the search
+covers. Take the user's direction from it and the rest of the profile, not from
+the sources already in the journal, which may date from an earlier focus.
 
 Note `discovery.default_cadence_days` and `discovery.max_new_sources_per_run`
 (fall back to 14 and 2 respectively if the section is missing from the user's
@@ -61,8 +65,10 @@ proposing new sources in step 7.
 
 A source is **due** if `last_checked` is null, or `last_checked + cadence_days <=
 today`. Skip anything with `cadence_days: null` or a `notes` field indicating it's
-not worth rechecking (e.g. "skip", "dead link"). List the due sources to the user
-before proceeding so they know what this run will touch.
+not worth rechecking (e.g. "skip", "dead link"). If a source only covers fields
+that are no longer in `target_fields`, say so and suggest retiring it (set
+`cadence_days: null` with a note, once the user agrees). List the due sources to
+the user before proceeding so they know what this run will touch.
 
 ## 3. Check each due source
 
@@ -124,12 +130,16 @@ moved, nothing found in a long time, worth dropping, etc.). Write the updated
 ## 7. Propose new sources (optional)
 
 Up to `discovery.max_new_sources_per_run` per run (default 2 — skip this step
-entirely if it's 0). Use WebSearch to find plausible new sources — other small
-BC landscape-architecture/urban-design studios, niche design boards — not already
-in the journal or in `scrape.py`'s `SOURCES` registry. Present each with a
-one-line reason to the user. On approval, append to the journal:
-`cadence_days: discovery.default_cadence_days`, `last_checked: today`,
-`last_found_count: 0`.
+entirely if it's 0). Use WebSearch to find plausible new sources for the fields in
+`profile.target_fields` (or, if it's unset, the search keywords and profile) near
+`search_queries.location`: niche or association job boards, and employers that
+hire in those fields. Favour fields the journal covers thinly. Skip anything
+already in the journal, in `scrape.py`'s `SOURCES` registry, or in
+`company_boards`. If an employer's career page runs on a system `company_boards`
+supports (see `config.example.yaml`), suggest adding it there instead, so the
+regular scrape picks it up. Present each with a one-line reason to the user. On
+approval, append journal sources to the journal: `cadence_days: discovery.default_cadence_days`,
+`last_checked: today`, `last_found_count: 0`.
 
 ## 8. Summarize
 
