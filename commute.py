@@ -26,7 +26,7 @@ import transit_data
 from parsers.normalize import METRO_CITIES
 
 _CACHE_PATH = Path(__file__).with_name(".geocode_cache.json")
-_geolocator = Nominatim(user_agent="north-arrow (personal use, github.com/rrickyhuang/JobHunter)")
+_geolocator = Nominatim(user_agent="north-arrow (personal use, github.com/rkyhuang/North-Arrow)")
 _last_call = 0.0  # Nominatim asks for <=1 req/sec; we self-throttle.
 
 
