@@ -124,3 +124,19 @@ def test_near_misses_are_checked_and_emailed_once(conn, cfg, monkeypatch):
     db.mark_emailed(conn, [live.id])
     assert digest.select(conn, cfg)[1] == []
     assert _ids(digest.select(conn, cfg, include_emailed=True)[1]) == [live.id]
+
+
+def test_a_failed_digest_releases_the_database(tmp_path, cfg, monkeypatch):
+    path = tmp_path / "jobs.db"
+    connect = db.connect
+    monkeypatch.setattr(db, "connect", lambda: connect(path))
+
+    def fail_mid_write(conn, *args, **kwargs):
+        conn.execute("BEGIN EXCLUSIVE")
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr(digest, "select", fail_mid_write)
+    with pytest.raises(RuntimeError) as error:  # keeps the traceback, and so the frame, alive
+        digest.run(cfg)
+    assert error.value
+    db.backup_db(path, timeout=0.1)

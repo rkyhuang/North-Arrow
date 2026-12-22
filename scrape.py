@@ -265,8 +265,8 @@ def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
     if not dry_run:
         try:
             stats["duplicates"] = dedup.run(conn, cfg)["duplicates"]
-        except Exception as e:  # noqa: BLE001 - what was scraped is already saved
-            log.error("duplicate detection failed: %s", e)
+        except Exception:  # noqa: BLE001 - what was scraped is already saved
+            log.exception("duplicate detection failed, so this run may list a job twice")
         # Small batch per scrape, not the whole backlog — keeps a routine daily
         # run from turning into hundreds of extra HTTP requests. --check-links
         # runs a bigger batch on demand; see main().

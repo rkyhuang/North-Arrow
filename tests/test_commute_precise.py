@@ -69,6 +69,9 @@ def test_refine_proceeds_for_a_trusted_free_estimate(cfg, monkeypatch):
 @pytest.mark.parametrize("reply", [
     {"status": "OK"},
     {"status": "OK", "rows": []},
+    {"status": "OK", "rows": [{"elements": [None]}]},
+    [],
+    None,
     {"status": "OK", "rows": [{"elements": []}]},
     {"status": "OK", "rows": [{"elements": [{"status": "OK"}]}]},
 ])

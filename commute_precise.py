@@ -110,15 +110,15 @@ def refine(job: Job, cfg: dict) -> int | None:
                     f" (HTTP {status})" if status else "")
         return None
 
-    if data.get("status") != "OK":
-        log.warning("Distance Matrix status %s for %s", data.get("status"), job.id)
-        return None
     try:
+        if data.get("status") != "OK":
+            log.warning("Distance Matrix status %s for %s", data.get("status"), job.id)
+            return None
         element = data["rows"][0]["elements"][0]
         if element.get("status") != "OK":
             return None  # e.g. ZERO_RESULTS — no transit route found
         return round(element["duration"]["value"] / 60)
-    except (KeyError, IndexError, TypeError):
+    except (AttributeError, KeyError, IndexError, TypeError):
         log.warning("Distance Matrix reply for %s was missing the travel time", job.id)
         return None
 
