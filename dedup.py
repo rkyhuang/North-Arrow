@@ -36,6 +36,9 @@ _JOBBANK_CHROME_RE = re.compile(r".*?\bjob details\b", re.IGNORECASE | re.DOTALL
 # nothing but "{title} - {company} - {location}" restated — no independent
 # signal, so it shouldn't be trusted to confirm a match on its own.
 _MIN_MEANINGFUL_DESC_LEN = 200
+# Only separate same-source requisitions when their descriptions are clearly
+# different. Short descriptions do not provide enough evidence to do so.
+_DISTINCT_DESC_THRESHOLD = 60
 
 
 def _normalize(s: str | None) -> str:
@@ -85,9 +88,24 @@ def _same_group(a: Job, b: Job, cfg: dict) -> bool:
     return desc_strong
 
 
+def _description_similarity(a: Job, b: Job) -> float | None:
+    a_desc, b_desc = _clean_description(a.description), _clean_description(b.description)
+    if min(len(a_desc), len(b_desc)) < _MIN_MEANINGFUL_DESC_LEN:
+        return None
+    return fuzz.token_set_ratio(a_desc[:500], b_desc[:500])
+
+
+def _distinct_requisitions(a: Job, b: Job) -> bool:
+    if a.source != b.source or not a.external_id or not b.external_id or a.external_id == b.external_id:
+        return False
+    similarity = _description_similarity(a, b)
+    return similarity is not None and similarity < _DISTINCT_DESC_THRESHOLD
+
+
 def find_groups(jobs: list[Job], cfg: dict) -> list[list[Job]]:
-    """Union-find over all pairwise matches (same- and cross-source)."""
+    """Group matching jobs without joining clearly distinct same-source requisitions."""
     parent = {j.id: j.id for j in jobs}
+    members = {j.id: [j] for j in jobs}
 
     def find(x: str) -> str:
         while parent[x] != x:
@@ -95,14 +113,21 @@ def find_groups(jobs: list[Job], cfg: dict) -> list[list[Job]]:
             x = parent[x]
         return x
 
-    def union(x: str, y: str) -> None:
-        rx, ry = find(x), find(y)
-        if rx != ry:
-            parent[rx] = ry
-
+    # Strong description matches take priority when an aggregator copy could
+    # otherwise bridge two distinct openings. IDs make ties deterministic.
+    matches = []
     for a, b in combinations(jobs, 2):
         if _same_group(a, b, cfg):
-            union(a.id, b.id)
+            similarity = _description_similarity(a, b)
+            matches.append((-(similarity if similarity is not None else -1), min(a.id, b.id), max(a.id, b.id)))
+    for _, a_id, b_id in sorted(matches):
+        left, right = find(a_id), find(b_id)
+        if left == right:
+            continue
+        if any(_distinct_requisitions(a, b) for a in members[left] for b in members[right]):
+            continue
+        parent[left] = right
+        members[right].extend(members.pop(left))
 
     groups: dict[str, list[Job]] = {}
     for j in jobs:

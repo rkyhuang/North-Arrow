@@ -95,3 +95,33 @@ def test_an_out_of_reach_copy_does_not_hide_a_reachable_one(cfg):
     near = make_job(source="linkedin")
     far = make_job(source="company_boards", disqualifier="out_of_metro")
     assert dedup.pick_keeper([far, near], cfg) is near
+
+
+def test_distinct_requisitions_survive_a_cross_source_bridge(cfg):
+    street = 'Plan public streets, sidewalks and community spaces for walkable neighborhoods. ' * 5
+    utility = 'Manage wastewater treatment permits, pumping infrastructure and sewage operations. ' * 5
+    a = make_job(source='city', external_id='101', description=street)
+    b = make_job(source='city', external_id='102', description=utility)
+    copy = make_job(source='jobbank', external_id='201', description=street)
+
+    for jobs in ([a, b, copy], [copy, b, a], [b, copy, a]):
+        groups = dedup.find_groups(jobs, cfg)
+        assert [{j.id for j in group} for group in groups] == [{a.id, copy.id}]
+
+
+def test_same_source_repost_with_matching_description_still_groups(cfg):
+    a = make_job(source='city', external_id='101', description=_LONG_DESC)
+    b = make_job(source='city', external_id='102', description=_LONG_DESC)
+    assert [{j.id for j in group} for group in dedup.find_groups([a, b], cfg)] == [{a.id, b.id}]
+
+
+def test_different_descriptions_without_bridge_are_not_grouped(cfg):
+    a = make_job(source='city', external_id='101', description='Design public parks and urban streetscapes. ' * 8)
+    b = make_job(source='city', external_id='102', description='Maintain wastewater pumps and sewage treatment plants. ' * 8)
+    assert dedup.find_groups([a, b], cfg) == []
+
+
+def test_short_descriptions_do_not_block_a_repost(cfg):
+    a = make_job(source='city', external_id='101', description='Urban design')
+    b = make_job(source='city', external_id='102', description='Public works')
+    assert [{j.id for j in group} for group in dedup.find_groups([a, b], cfg)] == [{a.id, b.id}]
