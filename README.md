@@ -59,8 +59,9 @@ Cashmere Designs), Job Bank (jobbank.gc.ca), BCJobs.ca, and any employers you
 list under `company_boards` in the config, as long as they post through
 Greenhouse, Lever, Ashby or ADP Workforce Now (`source_company_boards.py`).
 
-Built but off by default: Eluta.ca, which shows a CAPTCHA after about ten
-requests (`source_eluta.py`).
+Eluta.ca is also built, but it shows a CAPTCHA after about ten requests, so it
+is off in the example config. `scrape.py --all` still tries it, because `--all`
+runs every source regardless of the `sources:` switches.
 
 Investigated and rejected: CivicJobs.ca, Coroflot, IDIBC, We Work Remotely,
 Dezeen (editorial RSS), Surrey (PeopleSoft login wall), BCSLA's own job board
