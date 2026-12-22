@@ -278,12 +278,8 @@ letterhead:
 sources:
   indeed: true      # via JobSpy
   linkedin: true    # via JobSpy
-  archinect: true
   pibc: true
   csla: true
-  idealist: true
-  dezeen: true
-  firm_direct: true
   vancouver_gov: true      # City of Vancouver job board (SAP SuccessFactors)
   municipal_taleo: true    # nearby municipalities on the shared Taleo template
   north_shore: true        # District + City of North Vancouver (shared PeopleAdmin template)

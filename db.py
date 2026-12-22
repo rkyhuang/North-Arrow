@@ -7,6 +7,7 @@ back into a `Job` dataclass cleanly.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from datetime import datetime, timezone
 from dataclasses import fields as dataclass_fields
@@ -15,6 +16,8 @@ from pathlib import Path
 from dateutil import parser as date_parser
 
 from models import Job
+
+log = logging.getLogger("db")
 
 DB_PATH = Path(__file__).with_name("jobs.db")
 
@@ -207,6 +210,7 @@ def _decode(row: sqlite3.Row) -> Job:
             try:
                 d[k] = date_parser.isoparse(d[k])
             except (ValueError, TypeError):
+                log.warning("job %s has an unreadable %s: %r", d.get("id"), k, d[k])
                 d[k] = None
     for k in _BOOL_FIELDS:
         if d.get(k) is not None:

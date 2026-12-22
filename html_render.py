@@ -274,6 +274,13 @@ def _esc(s) -> str:
     return html.escape(str(s)) if s is not None else ""
 
 
+def _safe_href(url: str | None) -> str | None:
+    """The address if it's a normal web link, else None. Postings supply their own
+    addresses, and one starting "javascript:" would run code when clicked."""
+    url = (url or "").strip()
+    return url if url.lower().startswith(("http://", "https://")) else None
+
+
 def _commute(j) -> str:
     if j.is_remote:
         return "Remote"
@@ -425,13 +432,16 @@ def job_card(job, rank: int | None = None, *, full_desc: bool = False,
                 f'data-stale="{1 if stale else 0}" '
                 f'data-dead="{1 if job.link_dead else 0}" data-score="{job.score:.4f}"')
     id_attr = f' id="{_esc(dom_id)}"' if dom_id else ""
+    href = _safe_href(job.url)
+    if href:
+        title = (f'<a href="{_esc(href)}" target="_blank" rel="noopener" '
+                 f'style="color:{BLUEPRINT};text-decoration:none;">{title}</a>')
 
     return (
         f'<div{id_attr}{data} style="background:{PAPER_RAISED};border:1px solid {GRID};'
         f'padding:16px 18px;margin-bottom:14px;font-family:{FONT_SANS};">'
         f'<div style="font-size:16px;font-weight:700;color:{BLUEPRINT};line-height:1.35;">'
-        f'<a href="{_esc(job.url)}" target="_blank" rel="noopener" style="color:{BLUEPRINT};text-decoration:none;">{title}</a>'
-        f'{star}{new}{stage}</div>'
+        f'{title}{star}{new}{stage}</div>'
         f'<div style="color:{MUTED};font-size:13px;margin:2px 0 8px;">{_esc(job.company or "Unknown")}</div>'
         f'{id_row}'
         f'{dq}'
@@ -594,13 +604,16 @@ def _tracker_row(job, row_no: int | None) -> str:
     when = (f' &nbsp;·&nbsp; since {job.stage_at.date().isoformat()}'
             if job.stage_at else "")
     rowtxt = f" &nbsp;·&nbsp; #{row_no}" if row_no is not None else ""
+    style = f"color:{BLUEPRINT};text-decoration:none;font-weight:600;font-size:14px;"
+    href = _safe_href(job.url)
+    title = (f'<a href="{_esc(href)}" target="_blank" rel="noopener" style="{style}">{_esc(job.title)}</a>'
+             if href else f'<span style="{style}">{_esc(job.title)}</span>')
     return (
         f'<div style="border:1px solid {GRID_FAINT};padding:8px 12px;'
         f'margin-bottom:8px;font-family:{FONT_SANS};">'
         f'<span style="background:{color};color:#fff;font-size:11px;padding:1px 8px;'
         f'white-space:nowrap;">{_esc(STAGE_LABEL[job.stage]).upper()}</span> '
-        f'<a href="{_esc(job.url)}" target="_blank" rel="noopener" style="color:{BLUEPRINT};text-decoration:none;font-weight:600;'
-        f'font-size:14px;">{_esc(job.title)}</a> '
+        f'{title} '
         f'<span style="color:{MUTED};font-size:13px;">— {_esc(job.company or "Unknown")}</span>'
         f'<span style="color:{MUTED_LIGHT};font-size:12px;">{when}{rowtxt}</span></div>'
     )

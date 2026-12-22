@@ -55,12 +55,12 @@ Live: PIBC, CSLA, Indeed and LinkedIn (both via
 without a proxy at this search's volume), City of Vancouver, municipal Taleo
 boards (Burnaby/New Westminster/Richmond), North Shore (District + City of
 North Vancouver), Port Moody, Coquitlam, one firm-direct source (Concrete
-Cashmere Designs), and any employers you list under `company_boards` in the
-config, as long as they post through Greenhouse, Lever, Ashby or ADP Workforce
-Now (`source_company_boards.py`).
+Cashmere Designs), Job Bank (jobbank.gc.ca), BCJobs.ca, and any employers you
+list under `company_boards` in the config, as long as they post through
+Greenhouse, Lever, Ashby or ADP Workforce Now (`source_company_boards.py`).
 
-Confirmed scrapable but not yet built: Job Bank (jobbank.gc.ca), Eluta.ca,
-BCJobs.ca — see open issues.
+Built but off by default: Eluta.ca, which shows a CAPTCHA after about ten
+requests (`source_eluta.py`).
 
 Investigated and rejected: CivicJobs.ca, Coroflot, IDIBC, We Work Remotely,
 Dezeen (editorial RSS), Surrey (PeopleSoft login wall), BCSLA's own job board
@@ -84,7 +84,7 @@ pip install -r requirements.txt
 
 # Configure your search (gitignored — your details stay local):
 cp config.example.yaml config.yaml      # Windows: copy config.example.yaml config.yaml
-# then create .env with your secrets (see Secrets below)
+cp .env.example .env                    # then fill in your secrets (see Secrets below)
 
 # Edit config.yaml: keywords, home station/address, scoring weights, target firms, profile.
 ```
@@ -100,9 +100,8 @@ cp config.example.yaml config.yaml      # Windows: copy config.example.yaml conf
 - `GOOGLE_MAPS_API_KEY` — optional, only needed for the precise (real transit
   time) commute refinement.
 
-Both `.env` and `config.yaml` are gitignored and must be created from
-`config.example.yaml` (there's no `.env.example`; see `config.py` for the
-expected keys).
+Both `.env` and `config.yaml` are gitignored. Create them by copying
+`.env.example` and `config.example.yaml`.
 
 ## Usage
 

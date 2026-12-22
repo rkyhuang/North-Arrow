@@ -132,3 +132,11 @@ def test_upsert_preserves_link_dead_on_rescrape(conn):
     fetched = db.get(conn, job.id)
     assert fetched.link_dead is True
     assert fetched.link_checked_at == checked_at
+
+
+def test_unreadable_date_is_logged(conn, caplog):
+    job = make_job()
+    db.upsert(conn, job)
+    conn.execute("UPDATE jobs SET posted_at = 'soon' WHERE id = ?", (job.id,))
+    assert db.get(conn, job.id).posted_at is None
+    assert job.id in caplog.text and "posted_at" in caplog.text

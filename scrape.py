@@ -217,7 +217,18 @@ def _match_feeds(conn) -> int:
     return closed
 
 
+def _without_missing_key(cfg: dict) -> dict:
+    """cfg with enrichment switched off when its API key isn't set, so the run says so
+    once instead of failing on every job. Skipped jobs are enriched by a later run."""
+    if not cfg.get("enrichment", {}).get("enabled") or config.env("ANTHROPIC_API_KEY"):
+        return cfg
+    log.error("ANTHROPIC_API_KEY is not set in .env, so jobs will be scored without enrichment")
+    return {**cfg, "enrichment": {**cfg["enrichment"], "enabled": False}}
+
+
 def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
+    if not dry_run:
+        cfg = _without_missing_key(cfg)
     conn = db.connect()
     db.init_db(conn)
     stats = {"fetched": 0, "new": 0, "updated": 0, "enriched": 0, "duplicates": 0,
@@ -252,8 +263,10 @@ def run(sources: list[str], cfg: dict, *, dry_run: bool = False) -> dict:
         if name == source_company_boards.SOURCE and not dry_run:
             log.info("company boards: %d posting(s) taken down", _match_feeds(conn))
     if not dry_run:
-        dedup_stats = dedup.run(conn, cfg)
-        stats["duplicates"] = dedup_stats["duplicates"]
+        try:
+            stats["duplicates"] = dedup.run(conn, cfg)["duplicates"]
+        except Exception as e:  # noqa: BLE001 - what was scraped is already saved
+            log.error("duplicate detection failed: %s", e)
         # Small batch per scrape, not the whole backlog — keeps a routine daily
         # run from turning into hundreds of extra HTTP requests. --check-links
         # runs a bigger batch on demand; see main().
@@ -464,15 +477,15 @@ def main() -> None:
              "enriched=%(enriched)d duplicates=%(duplicates)d "
              "links_checked=%(links_checked)d links_dead=%(links_dead)d", stats)
 
-    if args.digest:
-        import digest
-        digest.run(cfg)
-
-    _refresh_html_report(cfg)
-
-    dest = db.backup_db()
-    if dest:
-        log.info("backed up DB to %s", dest)
+    try:
+        if args.digest:
+            import digest
+            digest.run(cfg)
+        _refresh_html_report(cfg)
+    finally:
+        dest = db.backup_db()
+        if dest:
+            log.info("backed up DB to %s", dest)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import commute_precise
 from conftest import make_job
 
@@ -62,3 +64,24 @@ def test_refine_proceeds_for_a_trusted_free_estimate(cfg, monkeypatch):
     job = make_job(location_lat=49.28, location_lng=-123.12, commute_min=25)
     minutes = commute_precise.refine(job, cfg)
     assert minutes == 30
+
+
+@pytest.mark.parametrize("reply", [
+    {"status": "OK"},
+    {"status": "OK", "rows": []},
+    {"status": "OK", "rows": [{"elements": []}]},
+    {"status": "OK", "rows": [{"elements": [{"status": "OK"}]}]},
+])
+def test_refine_returns_none_for_a_malformed_reply(cfg, monkeypatch, reply):
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return reply
+
+    _enabled_cfg(cfg)
+    monkeypatch.setattr(commute_precise.config, "env", lambda key, default=None, **kw: "fake-key")
+    monkeypatch.setattr(commute_precise.requests, "get", lambda *a, **kw: Reply())
+    job = make_job(location_lat=49.28, location_lng=-123.12, commute_min=25)
+    assert commute_precise.refine(job, cfg) is None

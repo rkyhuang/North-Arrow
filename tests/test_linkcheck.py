@@ -212,3 +212,12 @@ def test_relisted_dead_job_is_checked_again(conn, cfg, monkeypatch):
     db.upsert(conn, make_job(source=job.source, external_id=job.external_id))
     linkcheck.run(conn, cfg)
     assert db.get(conn, job.id).link_dead is False
+
+
+def test_run_handles_a_checked_date_without_a_time_zone(conn, cfg, monkeypatch):
+    never, naive = make_job(), make_job()
+    for job in (never, naive):
+        db.upsert(conn, job)
+    conn.execute("UPDATE jobs SET link_checked_at = '2026-01-01T00:00:00' WHERE id = ?", (naive.id,))
+    monkeypatch.setattr(linkcheck.requests, "get", _fake_get(200))
+    assert linkcheck.run(conn, cfg)["checked"] == 2

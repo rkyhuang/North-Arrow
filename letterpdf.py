@@ -34,7 +34,8 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer
+from reportlab.platypus import (BaseDocTemplate, Frame, NextPageTemplate, PageTemplate,
+                                Paragraph, Spacer)
 
 import config
 import coverletter
@@ -187,7 +188,10 @@ def _draw_header(c, job, letterhead: dict, drafted: str) -> float:
     c.setFont("CenturySchoolbook", _TEXT_SIZE)
     c.drawString(x, y, drafted)
     y -= _LEADING
-    c.drawString(x, y, job.company or "the organization")
+    company = job.company or "the organization"
+    width = c.stringWidth(company, "CenturySchoolbook", _TEXT_SIZE)
+    c.setFont("CenturySchoolbook", _TEXT_SIZE * min(1, (_PAGE_W - 2 * _MARGIN) / width))
+    c.drawString(x, y, company)
 
     return y - 20
 
@@ -213,6 +217,9 @@ def render_letter_pdf(job, cfg: dict) -> Path:
             f"No saved letter at {path} — draft one first: "
             f"python coverletter.py {job.id}")
     header, body = coverletter._split_letter(path.read_text(encoding="utf-8"))
+    paragraphs = _paragraphs(body)
+    if not paragraphs:
+        raise LetterPDFError(f"The saved letter at {path} has no text, so no PDF was made.")
     drafted = _parse_drafted_date(header)
 
     letterhead = cfg.get("letterhead", {})
@@ -231,7 +238,8 @@ def render_letter_pdf(job, cfg: dict) -> Path:
         "Bold", parent=body_style, fontName="CenturySchoolbook-Bold", spaceAfter=0,
     )
 
-    flowables = [Paragraph(escape(p), body_style) for p in _paragraphs(body)]
+    flowables = [NextPageTemplate("later")]
+    flowables += [Paragraph(escape(p), body_style) for p in paragraphs]
     flowables += [
         Spacer(1, _LEADING),
         Paragraph("Sincerely,", body_style),
@@ -243,7 +251,7 @@ def render_letter_pdf(job, cfg: dict) -> Path:
     # the name, which Paragraph can't do); the body flows in a Frame below it.
     # header_bottom is computed once against a throwaway canvas measurement
     # since the Frame's geometry has to be fixed before the doc builds, but
-    # the header itself is actually drawn per-page in onFirstPage.
+    # the header itself is drawn in _on_first_page.
     from reportlab.pdfgen.canvas import Canvas
     _measure = Canvas(str(out_path))
     header_bottom = _draw_header(_measure, job, letterhead, drafted)
@@ -252,14 +260,24 @@ def render_letter_pdf(job, cfg: dict) -> Path:
     frame = Frame(_MARGIN, frame_bottom, _PAGE_W - 2 * _MARGIN, header_bottom - frame_bottom,
                   leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 
+    later_frame = Frame(_MARGIN, frame_bottom, _PAGE_W - 2 * _MARGIN,
+                        _PAGE_H - _MARGIN - frame_bottom,
+                        leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+
     def _on_first_page(c, _doc):
         c.saveState()
         _draw_header(c, job, letterhead, drafted)
         _draw_footer(c)
         c.restoreState()
 
+    def _on_later_page(c, _doc):
+        c.saveState()
+        _draw_footer(c)
+        c.restoreState()
+
     doc.addPageTemplates([
         PageTemplate(id="first", frames=[frame], onPage=_on_first_page),
+        PageTemplate(id="later", frames=[later_frame], onPage=_on_later_page),
     ])
     doc.build(flowables)
     return out_path

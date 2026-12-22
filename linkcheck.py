@@ -152,7 +152,7 @@ def run(conn, cfg: dict, *, batch_size: int = 50) -> dict:
 
     jobs = db.query(conn, include_dismissed=False, include_duplicates=False)
     due = [j for j in jobs if _due_for_check(j, cutoff, recheck_after_days)]
-    due.sort(key=lambda j: j.link_checked_at or datetime.min.replace(tzinfo=timezone.utc))
+    due.sort(key=lambda j: aware(j.link_checked_at or datetime.min))
     blocked: set[str] = set()
 
     stats = {"checked": 0, "dead": 0, "inconclusive": 0}

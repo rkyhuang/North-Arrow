@@ -40,11 +40,42 @@ def test_bad_item_is_skipped_without_aborting_the_rest_of_the_source(monkeypatch
     assert titles == {"Urban Designer", "Landscape Architect"}
 
 
+def test_a_dedup_failure_does_not_lose_the_run(monkeypatch, cfg):
+    def fail(conn, cfg):
+        raise RuntimeError("bad dedup")
+
+    connect = db.connect
+    checked = []
+    monkeypatch.setattr(scrape, "SOURCES", {"testsrc": lambda cfg: []})
+    monkeypatch.setattr(db, "connect", lambda *a, **kw: connect(":memory:"))
+    monkeypatch.setattr(scrape.dedup, "run", fail)
+    monkeypatch.setattr(scrape.linkcheck, "run", lambda conn, cfg, batch_size: (
+        checked.append(1) or {"checked": 0, "dead": 0}))
+    assert scrape.run(["testsrc"], cfg)["duplicates"] == 0
+    assert checked == [1]
+
+
 def test_salary_falls_back_to_the_description(cfg):
     raw = {"source": "testsrc", "external_id": "1", "title": "Planner", "company": "Acme",
            "location": "Vancouver, BC", "description": "Salary: $80,000 - $90,000"}
     assert scrape.raw_to_job({**raw, "salary_raw": "CAD 5000 monthly"}, cfg).salary_min == 80000
     assert scrape.raw_to_job({**raw, "salary_raw": "USD 90000 yearly"}, cfg).salary_min is None
+
+
+@pytest.mark.parametrize("key, calls, errors", [(None, 0, 1), ("test-key", 2, 0)])
+def test_a_missing_key_is_reported_once(monkeypatch, cfg, caplog, key, calls, errors):
+    raws = [{"source": "testsrc", "external_id": str(n), "title": "Planner", "company": f"Firm {n}",
+             "location": "Vancouver, BC", "description": ""} for n in range(2)]
+    connect, enriched = db.connect, []
+    monkeypatch.setattr(scrape, "SOURCES", {"testsrc": lambda cfg: raws})
+    monkeypatch.setattr(db, "connect", lambda *a, **kw: connect(":memory:"))
+    monkeypatch.setattr(scrape.config, "env", lambda name, default=None, **kw: key)
+    monkeypatch.setattr(scrape.enrichment, "enrich", lambda job, cfg: enriched.append(job) or {})
+    cfg["enrichment"]["enabled"] = True
+    cfg["link_check"] = {"enabled": False}
+    assert scrape.run(["testsrc"], cfg)["new"] == 2
+    assert len(enriched) == calls
+    assert caplog.text.count("ANTHROPIC_API_KEY") == errors
 
 
 @pytest.mark.parametrize("days_ago, expected", [
@@ -64,3 +95,21 @@ def test_search_window_covers_the_time_since_the_last_run(cfg, days_ago, expecte
     hours = scrape._lookback_cfg(conn, "indeed", cfg)["jobspy"]["hours_old"]
     assert abs(hours - expected) <= 1
     assert cfg["jobspy"]["hours_old"] == 192
+
+
+def test_backup_still_happens_when_the_digest_fails(monkeypatch, cfg):
+    import digest
+
+    def fail(cfg):
+        raise RuntimeError("bad digest")
+
+    backups = []
+    monkeypatch.setattr("sys.argv", ["scrape.py", "--all", "--digest"])
+    monkeypatch.setattr(scrape.config, "load_config", lambda: cfg)
+    monkeypatch.setattr(scrape, "run", lambda sources, cfg: dict.fromkeys(
+        ("fetched", "new", "updated", "enriched", "duplicates", "links_checked", "links_dead"), 0))
+    monkeypatch.setattr(digest, "run", fail)
+    monkeypatch.setattr(db, "backup_db", lambda: backups.append(1))
+    with pytest.raises(RuntimeError):
+        scrape.main()
+    assert backups == [1]

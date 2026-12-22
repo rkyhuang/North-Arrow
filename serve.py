@@ -21,7 +21,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from flask import Flask, abort, make_response, request
+from flask import Flask, abort, g, make_response, request
 from markupsafe import escape
 
 import appquestions
@@ -557,14 +557,17 @@ def _board_card(job, followup_days: int) -> str:
     # carries no color coding at all (stage is implied by column instead),
     # making it impossible to scan for strong-fit jobs at a glance.
     qual_color = html_render._QUAL_COLOR.get(job.qualification, MUTED)
+    title = escape(job.title)
+    href = html_render._safe_href(job.url)
+    if href:
+        title = (f'<a href="{escape(href)}" target="_blank" rel="noopener" '
+                 f'style="color:{BLUEPRINT_BRIGHT};text-decoration:none;">{title}</a>')
     return (
         f'<div draggable="true" ondragstart="boardDragStart(event, \'{job.id}\')" '
         f'style="background:{PAPER_RAISED};{border}border-left:3px solid {qual_color};cursor:grab;'
         'padding:9px 9px 9px 8px;margin-bottom:9px;">'
         f'<div style="font-size:14px;font-weight:600;line-height:1.3;">'
-        f'<a href="{escape(job.url)}" target="_blank" rel="noopener" '
-        f'style="color:{BLUEPRINT_BRIGHT};text-decoration:none;">'
-        f'{escape(job.title)}</a></div>'
+        f'{title}</div>'
         f'<div style="color:{MUTED};font-size:12px;margin:1px 0 6px;">'
         f'{escape(job.company or "Unknown")}{since}</div>'
         f'{followup}'
@@ -646,7 +649,15 @@ def create_app(db_path=db.DB_PATH) -> Flask:
                 abort(403)
 
     def get_conn():
-        return db.connect(db_path)
+        """A connection that is closed when the request ends, even on a 404 or an error."""
+        conn = db.connect(db_path)
+        g.setdefault("conns", []).append(conn)
+        return conn
+
+    @app.teardown_appcontext
+    def _close_conns(_exc):
+        for conn in g.pop("conns", []):
+            conn.close()
 
     def _job_or_404(conn, job_id: str):
         job = db.get(conn, job_id)

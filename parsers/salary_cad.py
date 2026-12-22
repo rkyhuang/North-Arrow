@@ -16,6 +16,9 @@ _CUR = r"(?:(?:CAD|CDN|CA|C)\s*(?=[$\d]))?"
 _AFTER = r"(?:\s*(?:CAD|CDN))?"  # "$60,000 CAD - $90,000 CAD"
 _RANGE = re.compile(rf"(?<![\d,.]){_AMOUNT}{_AFTER}\s*(?:[-–—]|to)\s*{_CUR}{_AMOUNT}(?![\d,])", re.I)
 _SINGLE = re.compile(rf"(?<![\d,.]){_AMOUNT}(?![\d,])", re.I)
+# "$75-95K" and "$75-95,000": the first figure is in thousands too.
+_SHORT_RANGE = re.compile(
+    rf"(?<![\d,.])\$\s*(\d{{2,3}})\s*(?:[-–—]|to)\s*{_CUR}\$?\s*(\d{{2,3}},\d{{3}}|\d{{2,3}}(?=\s*K\b))\s*(K\b)?(?![\d,])", re.I)
 # Hourly: $35/hr, $35.50 per hour, $35-$45/hour, CAD 40 - 50 hourly
 _RATE = r"(?:\$|\bCAD)\s*(\d{1,3}(?:\.\d{1,2})?)"
 _PER_HOUR = r"\s*(?:(?:/|per|an)\s*h(?:ou)?r?\b|hour(?:ly)?\b)"
@@ -45,12 +48,16 @@ def _annual(number: str, k: str | None) -> int | None:
     return _plausible(n * 1000 if k and n < 1000 else n)
 
 
+def _near_pay_cue(text: str, m: re.Match) -> bool:
+    return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
+
+
 def _is_pay(text: str, m: re.Match) -> bool:
     if _NOT_PAY.match(text, m.end()):
         return False
     if "$" in m.group(0):
         return True
-    return bool(_PAY_CUE.search(text[max(0, m.start() - _CUE_WINDOW):m.end() + _CUE_WINDOW]))
+    return _near_pay_cue(text, m)
 
 
 def _is_money(text: str, m: re.Match) -> bool:
@@ -96,8 +103,16 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
             if lo or hi:
                 return lo, hi, m.group(0).strip()
 
-    # Figures marked as money first, so a requisition number isn't taken as the pay.
     singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m)]
+    for m in _SHORT_RANGE.finditer(text):
+        lo, hi = _annual(m.group(1), "K"), _annual(m.group(2), m.group(3))
+        # A full figure stated as pay elsewhere wins, so "$50-100K projects" can't replace it.
+        stated = any(_is_money(text, s) and _near_pay_cue(text, s) and _annual(s.group(1), s.group(2))
+                     for s in singles if s.end() <= m.start() or s.start() >= m.end())
+        if lo and hi and lo <= hi and _is_pay(text, m) and not stated:
+            return lo, hi, m.group(0).strip()
+
+    # Figures marked as money first, so a requisition number isn't taken as the pay.
     for m in sorted(singles, key=lambda m: not _is_money(text, m)):
         val = _annual(m.group(1), m.group(2))
         if val:
