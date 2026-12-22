@@ -31,9 +31,11 @@ _NOT_PAY = re.compile(r"\+?\s*(?:sq|square|sf\b|ft\b|m2|skus?\b|units|items|empl
 _CUE_WINDOW = 30
 # "budgets of $25-40K", "$50-100K projects", "$35-45,000 residents"
 _BUDGET_BEFORE = re.compile(
-    r"\b(?:budgets?|grants?|projects?|funding|contracts?|donations?)\b(?:\s+(?:of|from|between|worth|valued at|ranging from|in the range of))?[\s:]*$", re.I)
+    r"\b(?:budgets?|grants?|projects?|funding|contracts|donations?)\s+"
+    r"(?:(?:ranging )?(?:of|from|between|worth)|valued at|in the range of)\s*$", re.I)
 _BUDGET_AFTER = re.compile(
-    r"\+?\s*(?:in\s+)?(?:(?:annual|project|capital)\s+)?(?:budgets?|grants?|projects?|funding|contracts?|donations?|residents|visitors)\b", re.I)
+    r"\+?\s*(?:in\s+)?(?:(?:annual|project|capital)\s+)?"
+    r"(?:budgets?|grants?|projects|funding|contracts|donations|residents|visitors)\b", re.I)
 
 _UP_TO = re.compile(r"\b(?:up to|maximum(?: of)?)\s*(?:CAD|CDN|CA|C)?\s*$", re.I)
 
@@ -112,19 +114,19 @@ def parse_salary(text: str) -> tuple[int | None, int | None, str | None]:
             if lo or hi:
                 return lo, hi, m.group(0).strip()
 
-    singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m)]
-    for m in _SHORT_RANGE.finditer(text):
+    shorts = list(_SHORT_RANGE.finditer(text))
+    # Not the "95K" inside "$75-95K", which would be the top of a range read as the pay.
+    singles = [m for m in _SINGLE.finditer(text) if _is_pay(text, m) and _annual(m.group(1), m.group(2))
+               and not any(r.start() <= m.start() < r.end() for r in shorts)]
+    for m in shorts:
         lo, hi = _annual(m.group(1), "K"), _annual(m.group(2), m.group(3))
-        # Any other pay figure wins, so a project budget can't replace the salary.
-        other = any(_annual(s.group(1), s.group(2))
-                    for s in singles if s.end() <= m.start() or s.start() >= m.end())
-        if lo and hi and lo <= hi and _is_pay(text, m) and not other and not _is_budget(text, m):
+        # Without pay wording beside it, a range only counts if there is no other figure.
+        if (lo and hi and lo <= hi and not _is_budget(text, m) and _is_pay(text, m)
+                and (_near_pay_cue(text, m) or not singles)):
             return lo, hi, m.group(0).strip()
 
+    if not singles:
+        return None, None, None
     # Figures marked as money first, so a requisition number isn't taken as the pay.
-    for m in sorted(singles, key=lambda m: not _is_money(text, m)):
-        val = _annual(m.group(1), m.group(2))
-        if val:
-            return _as_range(text, m, val)
-
-    return None, None, None
+    m = min(singles, key=lambda m: not _is_money(text, m))
+    return _as_range(text, m, _annual(m.group(1), m.group(2)))
