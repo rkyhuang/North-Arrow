@@ -54,6 +54,10 @@ class QA:
 # Divides the job-info header from the Q&A body, same convention as
 # coverletter.py's letter files.
 _ANSWERS_DIVIDER = "\n<!-- answers -->\n"
+_ESCAPED_QUESTIONS = "<!-- escaped-questions:v1 -->\n"
+# Unversioned files use the original parser. Their format is ambiguous when
+# questions or answers contain headings, so retain the prior interpretation.
+_LEGACY_QA_RE = re.compile(r"^### (.+?)\n<!-- id:(\w+) -->\n(.*?)(?=\n### |\Z)", re.S | re.M)
 # A heading starts the next question only if its id follows before the next
 # blank-line-separated heading emitted by _serialize_qas.
 # Questions can span multiple lines, and answers can contain Markdown.
@@ -80,13 +84,28 @@ def _header(job) -> str:
 
 
 def _serialize_qas(qas: list[QA]) -> str:
-    return "\n\n".join(
-        f"### {qa.question}\n<!-- id:{qa.id} -->\n{qa.answer.strip()}" for qa in qas)
+    # Escaping headings in a question stops them being mistaken for another
+    # entry. Escape existing backslashes too so the text can be recovered.
+    def escape(question: str) -> str:
+        return re.sub(r"(?m)^(\\*)### ", lambda m: "\\" + m.group(0), question)
+
+    entries = "\n\n".join(
+        f"### {escape(qa.question)}\n<!-- id:{qa.id} -->\n{qa.answer.strip()}" for qa in qas)
+    return _ESCAPED_QUESTIONS + entries
 
 
 def _parse_qas(body: str) -> list[QA]:
-    return [QA(id=m.group(2), question=m.group(1).strip(), answer=m.group(3).strip())
-            for m in _QA_RE.finditer(body)]
+    escaped = body.startswith(_ESCAPED_QUESTIONS)
+    if escaped:
+        body = body[len(_ESCAPED_QUESTIONS):]
+    qas = []
+    pattern = _QA_RE if escaped else _LEGACY_QA_RE
+    for match in pattern.finditer(body):
+        question = match.group(1).strip()
+        if escaped:
+            question = re.sub(r"(?m)^\\(\\*)### ", lambda m: m.group(1) + "### ", question)
+        qas.append(QA(id=match.group(2), question=question, answer=match.group(3).strip()))
+    return qas
 
 
 def _save_qas(job, qas: list[QA]) -> Path:
