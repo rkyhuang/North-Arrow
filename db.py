@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -125,7 +126,7 @@ def backup_db(db_path: Path | str = DB_PATH, *, keep: int = 14,
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = backup_dir / f"{db_path.stem}-{stamp}.db"
     # Renamed once complete, so a failed copy never counts as a snapshot.
-    partial = backup_dir / f"partial-{db_path.stem}.db"
+    partial = backup_dir / f"partial-{dest.stem}-{os.getpid()}.db"
 
     deadline = time.monotonic() + timeout
 
