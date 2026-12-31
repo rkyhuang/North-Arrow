@@ -5,6 +5,14 @@ import pytest
 import config
 
 
+def test_load_config_points_to_the_example_when_config_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
+    config.load_config.cache_clear()
+
+    with pytest.raises(FileNotFoundError, match=r"config\.example\.yaml"):
+        config.load_config()
+
+
 def test_valid_config_passes(cfg):
     config._validate(cfg)  # should not raise
 
